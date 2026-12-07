@@ -1,0 +1,59 @@
+{
+  "name": "RenalCare OS — KDIGO Escalation & Drug Guardrail Webhook",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "renalcare-escalation",
+        "responseMode": "onReceived"
+      },
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{$json.body.kdigo_stage}}",
+              "operation": "largerEqual",
+              "value2": 2
+            }
+          ]
+        }
+      },
+      "name": "Check KDIGO Stage >= 2",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [520, 300]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "escalation_summary",
+              "value": "={{'[' + $json.body.unit + ' / ' + $json.body.bed + '] ' + $json.body.uhid + ' ' + $json.body.kdigo_label}}"
+            }
+          ]
+        }
+      },
+      "name": "Format Alert Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [800, 240]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [[{"node": "Check KDIGO Stage >= 2", "type": "main", "index": 0}]]
+    },
+    "Check KDIGO Stage >= 2": {
+      "main": [[{"node": "Format Alert Summary", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {}
+}

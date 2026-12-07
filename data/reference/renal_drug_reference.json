@@ -1,0 +1,131 @@
+{
+  "metadata": {
+    "purpose": "Reference clinical data and citations for prototype validation only (not an autonomous prescribing rule).",
+    "sources": [
+      {
+        "id": "KDIGO_AKI_2012",
+        "title": "KDIGO Clinical Practice Guideline for Acute Kidney Injury",
+        "organization": "Kidney Disease: Improving Global Outcomes (KDIGO)",
+        "publication_date": "2012-03",
+        "reference": "Kidney Int Suppl. 2012;2(1):1-138",
+        "url": "https://kdigo.org/guidelines/acute-kidney-injury/"
+      },
+      {
+        "id": "CKD_EPI_2021",
+        "title": "New Creatinine- and Cystatin C-Based Equations to Estimate GFR without Race",
+        "organization": "Inker LA et al., N Engl J Med",
+        "publication_date": "2021-11",
+        "reference": "N Engl J Med 2021;385:1737-1749",
+        "doi": "10.1056/NEJMoa2102953"
+      },
+      {
+        "id": "TANGRI_KFRE_2016",
+        "title": "Multinational Assessment of Accuracy of Equations for Predicting Risk of Kidney Failure: A Meta-Analysis",
+        "organization": "Tangri N, Grams ME, Levey AS, et al., JAMA",
+        "publication_date": "2016-01",
+        "reference": "JAMA 2016;315(2):164-174",
+        "doi": "10.1001/jama.2015.18202"
+      },
+      {
+        "id": "THOTA_2014",
+        "title": "Transplantation of Human Organs and Tissues Rules, 2014 (Forms 1-21)",
+        "organization": "Ministry of Health and Family Welfare, Government of India / NOTTO",
+        "publication_date": "2014-03",
+        "url": "https://notto.mohfw.gov.in/"
+      },
+      {
+        "id": "NABH_6TH_2025",
+        "title": "NABH Accreditation Standards for Hospitals, 6th Edition (Effective Jan 1, 2025)",
+        "organization": "National Accreditation Board for Hospitals & Healthcare Providers",
+        "publication_date": "2025-01",
+        "url": "https://nabh.co/"
+      }
+    ]
+  },
+  "renal_risk_medications": [
+    {
+      "generic_name": "Vancomycin",
+      "aliases": ["vancomycin", "inj vancomycin", "vancocin", "vanco"],
+      "category": "Glycopeptide Antibiotic",
+      "risk_note": "Nephrotoxic; monitor trough / AUC and adjust interval when eGFR drops or on IHD/SLED/CRRT.",
+      "trigger_condition": "Any AKI stage >= 1 OR eGFR < 60 OR active RRT"
+    },
+    {
+      "generic_name": "Amikacin",
+      "aliases": ["amikacin", "inj amikacin", "amikacin sulphate"],
+      "category": "Aminoglycoside Antibiotic",
+      "risk_note": "Dose-dependent proximal tubular toxicity; requires renal interval adjustment and level check.",
+      "trigger_condition": "Any AKI stage >= 1 OR eGFR < 60"
+    },
+    {
+      "generic_name": "Gentamicin",
+      "aliases": ["gentamicin", "inj gentamicin"],
+      "category": "Aminoglycoside Antibiotic",
+      "risk_note": "High nephrotoxicity risk in sepsis/volume depletion; avoid or extend dosing interval.",
+      "trigger_condition": "Any AKI stage >= 1 OR eGFR < 60"
+    },
+    {
+      "generic_name": "Colistin (Colistimethate Sodium)",
+      "aliases": ["colistin", "colistimethate", "polymyxin e"],
+      "category": "Polymyxin Antibiotic",
+      "risk_note": "High ICU nephrotoxicity rate; requires weight-based & CrCl/RRT adjustment.",
+      "trigger_condition": "Any AKI stage >= 1 OR eGFR < 60 OR active RRT"
+    },
+    {
+      "generic_name": "Amphotericin B",
+      "aliases": ["amphotericin", "amphotericin b", "liposomal amphotericin"],
+      "category": "Antifungal",
+      "risk_note": "Monitor SCr and K+/Mg2+ closely; check hydration and renal-sparing formulation.",
+      "trigger_condition": "Any AKI stage >= 1 OR eGFR < 60"
+    },
+    {
+      "generic_name": "NSAIDs (Diclofenac / Ibuprofen / Ketorolac)",
+      "aliases": ["diclofenac", "ibuprofen", "ketorolac", "nsaid", "aceclofenac", "naproxen"],
+      "category": "NSAID Analgesic",
+      "risk_note": "Reduces afferent arteriolar blood flow; contraindicated in active AKI and advanced CKD.",
+      "trigger_condition": "Any AKI stage >= 1 OR eGFR < 60"
+    },
+    {
+      "generic_name": "Iodinated Contrast Media",
+      "aliases": ["contrast", "iohexol", "iodixanol", "cect contrast"],
+      "category": "Radiology Contrast",
+      "risk_note": "Contrast-associated AKI risk when eGFR < 45 or active AKI; document hydration/risk check.",
+      "trigger_condition": "Any AKI stage >= 1 OR eGFR < 45"
+    },
+    {
+      "generic_name": "Piperacillin-Tazobactam",
+      "aliases": ["piperacillin", "tazobactam", "piptaz", "pip-taz"],
+      "category": "Beta-Lactam Antibiotic",
+      "risk_note": "Requires dose adjustment below CrCl 40 mL/min; watch additive AKI risk with Vancomycin.",
+      "trigger_condition": "eGFR < 40 OR AKI stage >= 2"
+    },
+    {
+      "generic_name": "Tobramycin",
+      "aliases": ["tobramycin", "tobramycin sulfate"],
+      "category": "Aminoglycoside Antibiotic",
+      "risk_note": "Narrow therapeutic window aminoglycoside; verify trough/peak and extend interval during AKI/CRRT.",
+      "trigger_condition": "Any AKI stage >= 1 OR eGFR < 60 OR active RRT"
+    },
+    {
+      "generic_name": "Tacrolimus",
+      "aliases": ["tacrolimus", "prograf", "tacrofk"],
+      "category": "Calcineurin Inhibitor (CNI)",
+      "risk_note": "Afferent arteriolar vasoconstriction & CNI nephrotoxicity; monitor blood 12h trough closely.",
+      "trigger_condition": "Any AKI stage >= 1 OR transplant graft dysfunction"
+    }
+  ],
+  "thota_forms": [
+    {"form": "Form 1", "purpose": "Living Near-Relative Donor Application"},
+    {"form": "Form 2", "purpose": "Living Spousal Donor Application"},
+    {"form": "Form 3", "purpose": "Living Donor Other Than Near Relative Application"},
+    {"form": "Form 4", "purpose": "Medical Fitness Certificate for Living Donor"},
+    {"form": "Form 5", "purpose": "Certification of Genetic Relationship"},
+    {"form": "Form 8", "purpose": "Declaration-cum-Consent Form"},
+    {"form": "Form 10", "purpose": "Certification of Brain Stem Death (Deceased Donor)"},
+    {"form": "Form 11", "purpose": "Application for Approval to Authorisation Committee"},
+    {"form": "Form 18", "purpose": "Authorisation Committee Approval Certificate"},
+    {"form": "Form 19", "purpose": "Competent Authority Approval Certificate"},
+    {"form": "Form 20", "purpose": "Domicile Status Verification Certificate"},
+    {"form": "Form 21", "purpose": "Relationship Verification (Special/Foreign Nationals)"}
+  ]
+}

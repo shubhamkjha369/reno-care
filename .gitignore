@@ -1,0 +1,32 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local immutable backups, planning documents & internal research logs
+backups/
+*.docx
+PROTOTYPE_REFERENCE_AND_REPO_LOG.md
+
+# Python caches, test caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Runtime SQLite database (auto-generated on startup from data/demo/clinical_records.json)
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Redundant compressed archives (extracted under data/public_benchmarks/)
+data/public_benchmarks/uci_ckd.zip
+data/public_benchmarks/Chronic_Kidney_Disease.rar
+
+# OS metadata & logs
+.DS_Store
+Thumbs.db
+*.log
