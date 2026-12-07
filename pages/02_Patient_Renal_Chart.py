@@ -13,13 +13,15 @@ st.set_page_config(page_title="Patient Chart — RenalCare OS", page_icon="🩺"
 from components.charts import build_fluid_balance_chart, build_scr_egfr_trend_chart, build_uo_kdigo_chart
 from components.sidebar import render_shared_sidebar
 from components.ui_helpers import (
-    get_authorized_patient,
+    get_department_patients,
     kdigo_pill_html,
     live_waveform_svg,
     render_clinical_table,
     render_metric_card,
     render_page_header,
+    render_patient_selector,
     require_auth_and_page,
+    t_label,
 )
 from integrations.device_simulator import get_simulated_bedside_telemetry
 from integrations.fhir_builder import build_fhir_r4_bundle
@@ -35,9 +37,10 @@ IST = timezone(timedelta(hours=5, minutes=30))
 def main() -> None:
     user = require_auth_and_page("patient_chart")
     render_shared_sidebar("patient_chart")
-    render_page_header("Patient Chart", f"Department Scope: {user.department_label}")
+    render_page_header(t_label("Patient Renal Dossier", "Cartella Clinica Renale"), f"{user.department_label}")
 
-    patient = get_authorized_patient(user)
+    dept_patients = get_department_patients(user)
+    patient = render_patient_selector(user, dept_patients, key_prefix="chart", select_label="Select Patient Chart")
     if patient is None:
         st.warning(f"No authorized patients available for scope '{user.department_label}'.")
         return
@@ -46,23 +49,23 @@ def main() -> None:
     egfr, _ = compute_ckd_epi_2021_egfr(kdigo.latest_scr_mg_dl, patient.age_years, patient.sex)
     fb = compute_fluid_balance_summary(patient)
 
-    warn_badges = "".join(f"<span class='rc-warn-pill'>{html.escape(w)}</span>" for w in kdigo.warnings)
+    warn_badges = "".join(f"<span class='rc-warn-pill'>! {html.escape(w)}</span>" for w in kdigo.warnings)
     st.markdown(
         f"""
-        <div class="rc-kpi" style="margin-bottom:0.85rem;">
+        <div class="rc-dossier">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;">
                 <div>
-                    <span style="font-family:'Space Grotesk',sans-serif;font-size:1.18rem;font-weight:700;">{html.escape(patient.display_name)}</span>
-                    <span style="opacity:0.78;font-size:0.86rem;margin-left:0.55rem;font-family:'JetBrains Mono',monospace;">
+                    <span style="font-size:1.12rem;font-weight:700;">{html.escape(patient.display_name)}</span>
+                    <span style="opacity:0.76;font-size:0.84rem;margin-left:0.55rem;font-family:'IBM Plex Mono',monospace;">
                         {html.escape(patient.uhid)} · {html.escape(patient.bed_number)} · {html.escape(patient.unit)} · {fmt_value(patient.admission_weight_kg, 1, 'kg')}
                     </span>
                 </div>
                 {kdigo_pill_html(kdigo.overall_stage)}
             </div>
-            <div style="font-size:0.82rem;opacity:0.82;margin-top:0.35rem;">
-                {html.escape(patient.primary_etiology)} · ABHA: {html.escape(patient.abha_id or 'Unavailable')} · {html.escape(kdigo.status_note)}
+            <div style="font-size:0.82rem;opacity:0.84;margin-top:0.32rem;">
+                <strong>Diagnosis:</strong> {html.escape(patient.primary_etiology)} · <strong>Staging Basis:</strong> {html.escape(kdigo.status_note)}
             </div>
-            <div style="margin-top:0.3rem;">{warn_badges}</div>
+            <div style="margin-top:0.25rem;">{warn_badges}</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -70,13 +73,13 @@ def main() -> None:
 
     k1, k2, k3, k4 = st.columns(4)
     with k1:
-        render_metric_card("Latest SCr", fmt_value(kdigo.latest_scr_mg_dl, 2, "mg/dL"), f"48h Δ {fmt_value(kdigo.scr_48h_delta, 2)}", "#06B6D4")
+        render_metric_card("Latest SCr", fmt_value(kdigo.latest_scr_mg_dl, 2, "mg/dL"), f"48h Δ {fmt_value(kdigo.scr_48h_delta, 2)}", "#1B4965")
     with k2:
-        render_metric_card("Baseline SCr", fmt_value(kdigo.baseline_scr_mg_dl, 2, "mg/dL"), f"Ratio {fmt_value(kdigo.scr_ratio, 2, 'x')}", "#38BDF8")
+        render_metric_card("Baseline SCr", fmt_value(kdigo.baseline_scr_mg_dl, 2, "mg/dL"), f"Ratio {fmt_value(kdigo.scr_ratio, 2, 'x')}", "#33658A")
     with k3:
-        render_metric_card("2021 eGFR", fmt_value(egfr, 1, "mL/min"), classify_ckd_g_stage(egfr), "#8B5CF6")
+        render_metric_card("2021 eGFR", fmt_value(egfr, 1, "mL/min"), classify_ckd_g_stage(egfr), "#0F766E")
     with k4:
-        render_metric_card("Fluid Overload", fmt_pct(fb["fluid_overload_pct"], 1), f"Net {fmt_value(fb['net_balance_ml'], 0, 'mL')}", "#F59E0B")
+        render_metric_card("Fluid Overload", fmt_pct(fb["fluid_overload_pct"], 1), f"Net {fmt_value(fb['net_balance_ml'], 0, 'mL')}", "#B45309")
 
     st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
 
@@ -88,14 +91,14 @@ def main() -> None:
             with st.container(border=True):
                 fig_scr = build_scr_egfr_trend_chart(patient)
                 if fig_scr is not None:
-                    st.plotly_chart(fig_scr, width="stretch")
+                    st.plotly_chart(fig_scr, key=f"chart_scr_{patient.uhid}", width="stretch")
                 else:
                     st.info("No SCr points.")
         with c_right:
             with st.container(border=True):
                 fig_uo = build_uo_kdigo_chart(patient)
                 if fig_uo is not None:
-                    st.plotly_chart(fig_uo, width="stretch")
+                    st.plotly_chart(fig_uo, key=f"chart_uo_{patient.uhid}", width="stretch")
                 else:
                     st.markdown(
                         "<div style='height:310px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;opacity:0.8;'>"
@@ -111,7 +114,7 @@ def main() -> None:
             with st.container(border=True):
                 fig_fb = build_fluid_balance_chart(patient)
                 if fig_fb is not None:
-                    st.plotly_chart(fig_fb, width="stretch")
+                    st.plotly_chart(fig_fb, key=f"chart_fb_{patient.uhid}", width="stretch")
                 else:
                     st.info("No fluid intervals logged.")
 
@@ -200,7 +203,7 @@ def main() -> None:
         tel = get_simulated_bedside_telemetry(patient)
         st.markdown(
             f"<div style='display:flex;align-items:center;gap:0.75rem;margin-bottom:0.6rem;'>"
-            f"{live_waveform_svg('#10B981', 110, 22)}"
+            f"{live_waveform_svg('#1B4965', 96, 18)}"
             f"<span class='rc-chip rc-chip-demo'>{html.escape(tel['vendor_profile'])}</span>"
             f"<span class='rc-warn-pill'>Simulated Adapter · Hardware Unconfigured</span>"
             f"</div>",
@@ -208,15 +211,15 @@ def main() -> None:
         )
         t1, t2, t3, t4, t5 = st.columns(5)
         with t1:
-            render_metric_card("Heart Rate", f"{tel['heart_rate_bpm']} bpm", "Simulated ECG", "#10B981")
+            render_metric_card("Heart Rate", f"{tel['heart_rate_bpm']} bpm", "Simulated ECG", "#166534")
         with t2:
-            render_metric_card("BP (Sys/Dia)", f"{tel['bp_mmhg']}", "mmHg", "#06B6D4")
+            render_metric_card("BP (Sys/Dia)", f"{tel['bp_mmhg']}", "mmHg", "#1B4965")
         with t3:
-            render_metric_card("MAP", f"{tel['map_mmhg']} mmHg", "Perfusion target", "#38BDF8")
+            render_metric_card("MAP", f"{tel['map_mmhg']} mmHg", "Perfusion target", "#33658A")
         with t4:
-            render_metric_card("SpO2", f"{tel['spo2_pct']}%", "Pulse ox", "#8B5CF6")
+            render_metric_card("SpO2", f"{tel['spo2_pct']}%", "Pulse ox", "#0F766E")
         with t5:
-            render_metric_card("Temp", f"{tel['temp_c']} °C", "Core probe", "#F59E0B")
+            render_metric_card("Temp", f"{tel['temp_c']} °C", "Core probe", "#B45309")
 
         if tel["rrt_telemetry"]:
             st.markdown("<div style='height:0.55rem;'></div>", unsafe_allow_html=True)

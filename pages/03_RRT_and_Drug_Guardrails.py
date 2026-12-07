@@ -12,13 +12,13 @@ st.set_page_config(page_title="RRT & Drug Guardrails — RenalCare OS", page_ico
 from components.charts import build_radial_gauge_chart
 from components.sidebar import render_shared_sidebar
 from components.ui_helpers import (
-    get_authorized_patient,
     get_department_patients,
     kdigo_pill_html,
     render_clinical_table,
     render_page_header,
+    render_patient_selector,
     require_auth_and_page,
-    set_selected_uhid,
+    t_label,
 )
 from models.schemas import MedicationOrder, RRTSessionOrder
 from services.auth_service import has_action_permission
@@ -28,7 +28,7 @@ from services.clinical_service import (
     load_renal_drug_reference,
     match_renal_risk_drugs,
 )
-from services.patient_service import add_medication_order, add_rrt_order, sign_off_medication
+from services.patient_service import add_medication_order, add_rrt_order, remove_medication_order, sign_off_medication
 from utils.configuration import validate_text_input
 from utils.formatting import fmt_value, to_ist_aware
 
@@ -38,64 +38,21 @@ IST = timezone(timedelta(hours=5, minutes=30))
 def main() -> None:
     user = require_auth_and_page("rrt_drugs")
     render_shared_sidebar("rrt_drugs")
-    render_page_header("RRT & Med Guardrails", f"Department Scope: {user.department_label}")
+    render_page_header(
+        t_label("RRT & Medication Stewardship", "Terapia Sostitutiva e Farmacosorveglianza"),
+        f"{user.department_label}",
+    )
 
     dept_patients = get_department_patients(user)
-    if not dept_patients:
+    patient = render_patient_selector(
+        user,
+        dept_patients,
+        key_prefix="rrt",
+        select_label="Select Patient to Track RRT & Medications",
+    )
+    if patient is None:
         st.warning(f"No authorized patients available for scope '{user.department_label}'.")
         return
-
-    with st.container(border=True):
-        s_col1, s_col2 = st.columns([1.35, 2.35], vertical_alignment="bottom")
-        search_q = s_col1.text_input(
-            "Find Patient (ID, Name, or Bed)",
-            placeholder="Search UHID, MIMIC ID, name, or bed...",
-            key="rrt_patient_search",
-        ).strip().lower()
-
-        filtered_pts = [
-            p
-            for p in dept_patients
-            if not search_q
-            or search_q in p.uhid.lower()
-            or search_q in p.display_name.lower()
-            or search_q in p.bed_number.lower()
-            or search_q in p.unit.lower()
-            or search_q in p.primary_etiology.lower()
-        ]
-        if not filtered_pts:
-            st.info(f"No authorized patients matching '{search_q}' in scope '{user.department_label}'. Showing all authorized patients.")
-            filtered_pts = dept_patients
-
-        active_pt = get_authorized_patient(user) or filtered_pts[0]
-        opt_uhids = [p.uhid for p in filtered_pts]
-        rrt_existing = st.session_state.get("rrt_patient_picker")
-        if rrt_existing not in opt_uhids:
-            st.session_state["rrt_patient_picker"] = active_pt.uhid if active_pt.uhid in opt_uhids else opt_uhids[0]
-        elif st.session_state.get("_rrt_last_uhid") == rrt_existing and active_pt.uhid in opt_uhids:
-            st.session_state["rrt_patient_picker"] = active_pt.uhid
-
-        rrt_kwargs = (
-            {"index": opt_uhids.index(active_pt.uhid) if active_pt.uhid in opt_uhids else 0}
-            if "rrt_patient_picker" not in st.session_state
-            else {}
-        )
-        chosen_uhid = s_col2.selectbox(
-            "Select Patient to Track RRT & Medications",
-            options=opt_uhids,
-            format_func=lambda u: next(
-                (f"{p.bed_number} · {p.uhid} — {p.display_name}" for p in filtered_pts if p.uhid == u),
-                u,
-            ),
-            key="rrt_patient_picker",
-            **rrt_kwargs,
-        )
-        st.session_state["_rrt_last_uhid"] = chosen_uhid
-        if chosen_uhid != active_pt.uhid:
-            set_selected_uhid(chosen_uhid)
-            st.rerun()
-
-    patient = next((p for p in dept_patients if p.uhid == chosen_uhid), active_pt)
 
     kdigo = evaluate_kdigo_aki(patient)
     can_order_rrt = has_action_permission(user, "order_rrt")
@@ -158,7 +115,7 @@ def main() -> None:
         if not patient.rrt_orders:
             st.info("No RRT orders on chart.")
         else:
-            for r in patient.rrt_orders:
+            for r_idx, r in enumerate(patient.rrt_orders):
                 dose_val, dose_note = compute_rrt_effluent_dose(r, patient.admission_weight_kg)
                 with st.container(border=True):
                     c_info, c_gauge = st.columns([1.3, 1.0])
@@ -183,10 +140,11 @@ def main() -> None:
                                     "Effluent Dose",
                                     max_scale,
                                     " mL/kg/h",
-                                    bar_color="#10B981" if (r.modality != "CRRT" or dose_val >= 20.0) else "#F59E0B",
+                                    bar_color="#166534" if (r.modality != "CRRT" or dose_val >= 20.0) else "#B45309",
                                     green_band=band,
                                     height=175,
                                 ),
+                                key=f"rrt_gauge_{patient.uhid}_{r.rrt_id}_{r_idx}",
                                 width="stretch",
                             )
                         else:
@@ -237,12 +195,30 @@ def main() -> None:
                 hits = match_renal_risk_drugs([med.drug_name])
                 is_risk = med.is_nephrotoxic_flagged or bool(hits)
                 pill = (
-                    "<span class='rc-pill' style='background:rgba(239,68,68,0.18);color:#EF4444;border:1px solid rgba(239,68,68,0.45);'>Renal-Risk</span>"
+                    "<span class='rc-pill' style='background:rgba(185,28,28,0.14);color:#B91C1C;border:1px solid rgba(185,28,28,0.4);'>◆ Renal-Risk</span>"
                     if is_risk
-                    else "<span class='rc-pill' style='background:rgba(148,163,184,0.15);'>Standard</span>"
+                    else "<span class='rc-pill' style='background:rgba(107,114,128,0.14);border:1px solid rgba(107,114,128,0.3);'>Standard</span>"
                 )
                 with st.container(border=True):
-                    st.markdown(f"**{med.drug_name}** · {med.dose} {med.route} {med.frequency} &nbsp; {pill}", unsafe_allow_html=True)
+                    if can_add_med:
+                        m_head, m_rem = st.columns([3.0, 1.0], vertical_alignment="center")
+                        m_head.markdown(f"**{med.drug_name}** · {med.dose} {med.route} {med.frequency} &nbsp; {pill}", unsafe_allow_html=True)
+                        with m_rem.popover("Remove", icon=":material/delete:", width="stretch"):
+                            rem_reason = st.text_input(
+                                "Discontinue Reason",
+                                value="Hold / Discontinue per renal review",
+                                key=f"rem_reason_{med.med_id}",
+                            )
+                            if st.button("Confirm Remove", key=f"rem_btn_{med.med_id}", type="primary", width="stretch"):
+                                try:
+                                    clean_r = validate_text_input(rem_reason, 300)
+                                    remove_medication_order(patient.uhid, med.med_id, actor_role=user.role, reason=clean_r)
+                                    st.success(f"Removed {med.drug_name}.")
+                                    st.rerun()
+                                except Exception as exc:
+                                    st.error(str(exc))
+                    else:
+                        st.markdown(f"**{med.drug_name}** · {med.dose} {med.route} {med.frequency} &nbsp; {pill}", unsafe_allow_html=True)
                     for h in hits:
                         st.caption(f"{h['category']}: {h['risk_note']}")
                     if med.pharmacist_checked:

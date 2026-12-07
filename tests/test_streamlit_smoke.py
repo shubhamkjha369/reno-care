@@ -55,6 +55,15 @@ def test_sicu_resident_interactive_scr_and_department_scope():
     assert not at.exception
     assert at.session_state["selected_uhid"] in ("MIMIC-10025612", "MIMIC-10040025", "MIMIC-10018081", "MIMIC-10027602")
 
+    # Verify on-page Patient Search + Dropdown lives on Patient Chart (NOT in sidebar)
+    assert not any("Active Patient" in sb.label for sb in at.selectbox)
+    chart_search = [ti for ti in at.text_input if "Find Patient" in ti.label]
+    chart_picker = [sb for sb in at.selectbox if "Select Patient Chart" in sb.label]
+    assert chart_search and chart_picker
+    chart_search[0].input("10018081").run()
+    assert not at.exception
+    assert at.session_state["selected_uhid"] == "MIMIC-10018081"
+
     target_uhid = at.session_state["selected_uhid"]
     before = len(get_patient(target_uhid).scr_series)
     scr_buttons = [b for b in at.button if b.label == "Record SCr Value"]
@@ -115,6 +124,13 @@ def test_pharmacist_signoff_and_rrt_patient_search():
     picker_all = [sb for sb in at_pharm.selectbox if "Select Patient to Track" in sb.label][0]
     assert len(picker_all.options) == 10
 
+    # Render a patient with multiple RRT orders (MIMIC-10029291) and ensure zero duplicate plotly_chart key error
+    at_multi_rrt = AppTest.from_file(str(ROOT / "pages/03_RRT_and_Drug_Guardrails.py"), default_timeout=25)
+    at_multi_rrt.session_state["auth_username"] = "dr_mehta"
+    at_multi_rrt.session_state["selected_uhid"] = "MIMIC-10029291"
+    at_multi_rrt.run()
+    assert not at_multi_rrt.exception
+
 
 def test_spatial_bed_grid_for_nurse_isolation_and_click():
     at = AppTest.from_file(str(ROOT / "pages/01_ICU_Kidney_Board.py"), default_timeout=25)
@@ -166,3 +182,23 @@ def test_spatial_bed_grid_for_nurse_isolation_and_click():
     parse_btn.click().run()
     assert not at_hl7.exception
     assert any("ORU^R01" in s.value for s in at_hl7.success)
+
+
+def test_swiss_design_accessibility_and_italian_locale():
+    from components.ui_helpers import kdigo_pill_html
+
+    # WCAG non-color-only semantic status badges always include symbol + text label
+    assert "◆ Stage 3 AKI" in kdigo_pill_html(3)
+    assert "▲ Stage 2 AKI" in kdigo_pill_html(2)
+    assert "● Stage 1 AKI" in kdigo_pill_html(1)
+    assert "✓ Stable" in kdigo_pill_html(0)
+    assert "○ Incomplete" in kdigo_pill_html(None)
+
+    # Italian clinical localization mode renders cleanly without exceptions
+    at_it = AppTest.from_file(str(ROOT / "app.py"), default_timeout=25)
+    at_it.session_state["auth_username"] = "dr_mehta"
+    at_it.session_state["ui_locale"] = "IT"
+    at_it.session_state["ui_theme"] = "Light"
+    at_it.run()
+    assert not at_it.exception
+    assert any("Quadro Clinico Generale" in m.value for m in at_it.markdown)

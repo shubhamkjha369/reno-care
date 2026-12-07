@@ -15,6 +15,7 @@ from components.ui_helpers import (
     render_page_header,
     render_pipeline_stepper,
     require_auth_and_page,
+    t_label,
 )
 from services.agent_service import resume_ocr_intake_workflow, start_ocr_intake_workflow
 from services.auth_service import has_action_permission
@@ -24,7 +25,10 @@ from services.ocr_service import analyze_clinical_document, load_demo_asset_byte
 def main() -> None:
     user = require_auth_and_page("ocr_hitl")
     render_shared_sidebar("ocr_hitl")
-    render_page_header("OCR & HITL Intake", f"Department Scope: {user.department_label}")
+    render_page_header(
+        t_label("Clinical Document Intake & Verification", "Acquisizione Documenti e Verifica Clinica"),
+        f"{user.department_label}",
+    )
 
     dept_patients = get_department_patients(user)
     active_uhid = get_selected_uhid(dept_patients) or ""

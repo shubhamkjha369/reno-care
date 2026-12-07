@@ -10,11 +10,12 @@ from components.benchmark_panel import render_public_benchmark_explorer
 from components.charts import build_radial_gauge_chart
 from components.sidebar import render_shared_sidebar
 from components.ui_helpers import (
-    get_authorized_patient,
     get_department_patients,
     render_metric_card,
     render_page_header,
+    render_patient_selector,
     require_auth_and_page,
+    t_label,
 )
 from services.auth_service import has_action_permission
 from services.clinical_service import (
@@ -31,10 +32,13 @@ from utils.formatting import fmt_pct, fmt_value
 def main() -> None:
     user = require_auth_and_page("ckd_transplant")
     render_shared_sidebar("ckd_transplant")
-    render_page_header("Post-AKI & Transplant", f"Department Scope: {user.department_label}")
+    render_page_header(
+        t_label("Post-AKI Follow-Up, CKD Risk & Transplant", "Follow-Up Post-AKI, Rischio MRC e Trapianto"),
+        f"{user.department_label}",
+    )
 
-    patient = get_authorized_patient(user)
     dept_patients = get_department_patients(user)
+    patient = render_patient_selector(user, dept_patients, key_prefix="ckd", select_label="Select Patient for CKD & Transplant")
     if patient is None:
         st.warning(f"No authorized patients available for scope '{user.department_label}'.")
         return
@@ -122,24 +126,24 @@ def main() -> None:
                     else:
                         g1, g2 = st.columns(2)
                         with g1:
-                            col_2y = "#EF4444" if (r2["risk_pct"] or 0) >= 20 else ("#F59E0B" if (r2["risk_pct"] or 0) >= 5 else "#06B6D4")
-                            st.plotly_chart(build_radial_gauge_chart(r2["risk_pct"] or 0.0, "2-Year Risk", 100.0, "%", bar_color=col_2y, height=200), width="stretch")
+                            col_2y = "#B91C1C" if (r2["risk_pct"] or 0) >= 20 else ("#B45309" if (r2["risk_pct"] or 0) >= 5 else "#1B4965")
+                            st.plotly_chart(build_radial_gauge_chart(r2["risk_pct"] or 0.0, "2-Year ESKD Risk", 100.0, "%", bar_color=col_2y, height=200), key=f"kfre_2y_{patient.uhid}", width="stretch")
                         with g2:
-                            col_5y = "#EF4444" if (r5["risk_pct"] or 0) >= 40 else ("#F59E0B" if (r5["risk_pct"] or 0) >= 15 else "#8B5CF6")
-                            st.plotly_chart(build_radial_gauge_chart(r5["risk_pct"] or 0.0, "5-Year Risk", 100.0, "%", bar_color=col_5y, height=200), width="stretch")
+                            col_5y = "#B91C1C" if (r5["risk_pct"] or 0) >= 40 else ("#B45309" if (r5["risk_pct"] or 0) >= 15 else "#0F766E")
+                            st.plotly_chart(build_radial_gauge_chart(r5["risk_pct"] or 0.0, "5-Year ESKD Risk", 100.0, "%", bar_color=col_5y, height=200), key=f"kfre_5y_{patient.uhid}", width="stretch")
                         st.caption(f"{r2['model_used']} · {r2['message']}")
 
     with tab_tx:
         tx = patient.transplant
         i1, i2, i3, i4 = st.columns(4)
         with i1:
-            render_metric_card("Recipient / Donor ABO", f"{tx.recipient_abo} / {tx.donor_abo}", tx.donor_type, "#0F172A")
+            render_metric_card("Recipient / Donor ABO", f"{tx.recipient_abo} / {tx.donor_abo}", tx.donor_type, "#1B4965")
         with i2:
-            render_metric_card("HLA & DSA", tx.hla_typing_status, f"DSA: {tx.hla_antibody_dsa_status}", "#06B6D4")
+            render_metric_card("HLA & DSA", tx.hla_typing_status, f"DSA: {tx.hla_antibody_dsa_status}", "#33658A")
         with i3:
-            render_metric_card("CDC / Luminex", tx.crossmatch_cdc_luminex_status, f"NOTTO: {tx.notto_epratyaropan_ref_id or '—'}", "#38BDF8")
+            render_metric_card("CDC / Luminex", tx.crossmatch_cdc_luminex_status, f"Registry: {tx.notto_epratyaropan_ref_id or '—'}", "#4B5563")
         with i4:
-            render_metric_card("Tacrolimus / dd-cfDNA", fmt_value(tx.tacrolimus_trough_ng_ml, 1, "ng/mL"), f"dd-cfDNA {fmt_pct(tx.dd_cfdna_pct, 2)} ({tx.dd_cfdna_date or '—'})", "#10B981")
+            render_metric_card("Tacrolimus / dd-cfDNA", fmt_value(tx.tacrolimus_trough_ng_ml, 1, "ng/mL"), f"dd-cfDNA {fmt_pct(tx.dd_cfdna_pct, 2)} ({tx.dd_cfdna_date or '—'})", "#166534")
 
         st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
 

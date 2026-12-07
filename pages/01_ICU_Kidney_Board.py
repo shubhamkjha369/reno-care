@@ -18,6 +18,7 @@ from components.ui_helpers import (
     render_page_header,
     require_auth_and_page,
     set_selected_uhid,
+    t_label,
 )
 from models.schemas import PatientRecord
 from services.auth_service import ClinicalUserAccount, has_action_permission
@@ -25,9 +26,12 @@ from services.clinical_service import compute_ckd_epi_2021_egfr, compute_fluid_b
 from services.patient_service import (
     admit_new_patient,
     create_consult,
+    discharge_or_remove_from_bed,
     get_ward_bed_map,
     list_consults,
+    list_patients,
     resolve_consult,
+    transfer_patient_bed,
 )
 from services.validation_service import validate_creatinine_input
 from utils.configuration import validate_text_input
@@ -56,13 +60,13 @@ def _inspect_occupied_bed_modal(slot: dict, user: ClinicalUserAccount) -> None:
 
     k1, k2, k3, k4 = st.columns(4)
     with k1:
-        render_metric_card("Latest SCr", fmt_value(ev.latest_scr_mg_dl, 2, "mg/dL"), f"48h Δ {fmt_value(ev.scr_48h_delta, 2)}", "#06B6D4")
+        render_metric_card("Latest SCr", fmt_value(ev.latest_scr_mg_dl, 2, "mg/dL"), f"48h Δ {fmt_value(ev.scr_48h_delta, 2)}", "#1B4965")
     with k2:
-        render_metric_card("Baseline SCr", fmt_value(ev.baseline_scr_mg_dl, 2, "mg/dL"), f"Ratio {fmt_value(ev.scr_ratio, 2, 'x')}", "#38BDF8")
+        render_metric_card("Baseline SCr", fmt_value(ev.baseline_scr_mg_dl, 2, "mg/dL"), f"Ratio {fmt_value(ev.scr_ratio, 2, 'x')}", "#33658A")
     with k3:
-        render_metric_card("2021 eGFR", fmt_value(egfr, 1, "mL/min"), "Race-free CKD-EPI", "#8B5CF6")
+        render_metric_card("2021 eGFR", fmt_value(egfr, 1, "mL/min"), "CKD-EPI (race-free)", "#0F766E")
     with k4:
-        render_metric_card("Fluid Overload", fmt_pct(fb["fluid_overload_pct"], 1), f"Net {fmt_value(fb['net_balance_ml'], 0, 'mL')}", "#F59E0B")
+        render_metric_card("Fluid Overload", fmt_pct(fb["fluid_overload_pct"], 1), f"Net {fmt_value(fb['net_balance_ml'], 0, 'mL')}", "#B45309")
 
     detail_rows = [
         {"Domain": "Active RRT", "Status": f"{active_rrt.modality} ({active_rrt.anticoagulation}, {active_rrt.filter_hours:.0f}h)" if active_rrt else "None"},
@@ -84,6 +88,68 @@ def _inspect_occupied_bed_modal(slot: dict, user: ClinicalUserAccount) -> None:
             if st.button("Request Urgent Consult", icon=":material/add_alert:", width="stretch"):
                 cid = create_consult(p.uhid, requested_by=user.role, urgency="Urgent (<2h)", clinical_summary=f"Bedside review requested from {slot['bed_id']}: {ev.status_note}")
                 st.success(f"Consult {cid} logged.")
+
+    if has_action_permission(user, "admit_patient"):
+        with st.expander("Transfer Bed / Ward or Remove from Bed", icon=":material/swap_horiz:"):
+            all_scoped_wards = get_ward_bed_map(list_patients(), allowed_units=list(user.allowed_units))
+            vacant_targets = [
+                (w["ward_id"], s["unit"], s["bed_id"])
+                for w in all_scoped_wards
+                for s in w["slots"]
+                if s["status"] == "Empty"
+            ]
+            t_col, r_col = st.columns(2, gap="medium")
+            with t_col:
+                st.markdown("**Transfer to Vacant Bed**")
+                if not vacant_targets:
+                    st.caption("No vacant bays available in your assigned department scope.")
+                else:
+                    dest_choice = st.selectbox(
+                        "Destination Bay",
+                        options=vacant_targets,
+                        format_func=lambda item: f"{item[0]} · {item[1]} — {item[2]}",
+                        key=f"xfer_dest_{p.uhid}",
+                    )
+                    xfer_note = st.text_input("Transfer Note", placeholder="e.g. Step-down to OPD / Post-op transfer", key=f"xfer_note_{p.uhid}")
+                    if st.button("Transfer Patient", icon=":material/move_up:", width="stretch", key=f"xfer_btn_{p.uhid}"):
+                        try:
+                            transfer_patient_bed(
+                                uhid=p.uhid,
+                                target_unit=dest_choice[1],
+                                target_bed=dest_choice[2],
+                                actor_role=user.role,
+                                transfer_note=xfer_note,
+                            )
+                            set_selected_uhid(p.uhid)
+                            st.success(f"Transferred {p.uhid} to {dest_choice[2]} ({dest_choice[1]}).")
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(str(exc))
+            with r_col:
+                st.markdown("**Remove / Discharge from Bed**")
+                vacate_reason = st.text_input(
+                    "Discharge / Removal Reason",
+                    value="Clinical discharge / bed vacated",
+                    key=f"vac_reason_{p.uhid}",
+                )
+                confirm_vacate = st.checkbox(
+                    "Confirm vacating bed & archiving to immutable ledger",
+                    key=f"vac_confirm_{p.uhid}",
+                )
+                if st.button(
+                    "Remove from Current Bed",
+                    icon=":material/person_remove:",
+                    width="stretch",
+                    disabled=not confirm_vacate,
+                    key=f"vac_btn_{p.uhid}",
+                ):
+                    try:
+                        msg = discharge_or_remove_from_bed(p.uhid, actor_role=user.role, reason=vacate_reason)
+                        st.session_state.pop("selected_uhid", None)
+                        st.success(msg)
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(str(exc))
 
 
 @st.dialog("Available Bay")
@@ -154,7 +220,10 @@ def _board_consult_modal(patients_ids: list[str], role: str) -> None:
 def main() -> None:
     user = require_auth_and_page("icu_board")
     render_shared_sidebar("icu_board")
-    render_page_header("Hospital Ward & Bed Map", f"Department Scope: {user.department_label}")
+    render_page_header(
+        t_label("Ward & Bed Matrix", "Mappa Reparti e Posti Letto"),
+        f"{user.department_label} · Click any bay for clinical summary",
+    )
 
     patients = get_department_patients(user)
     wards = get_ward_bed_map(patients, allowed_units=list(user.allowed_units))
@@ -192,6 +261,7 @@ def main() -> None:
         )
 
         any_rendered = False
+        visible_wards: list[tuple[dict, list[dict]]] = []
         for ward in wards:
             ward_label = f"{ward['ward_id']} · {ward['unit']}"
             if ward_filter != "All Wards" and ward_filter != ward_label:
@@ -203,71 +273,88 @@ def main() -> None:
                     continue
                 if query.strip():
                     q = query.strip().lower()
-                    occ_p: PatientRecord | None = slot["patient"]
-                    hay = f"{slot['bed_id']} {slot['ward_id']} {slot['unit']} {occ_p.uhid if occ_p else ''}".lower()
+                    occ_p_chk: PatientRecord | None = slot["patient"]
+                    hay = f"{slot['bed_id']} {slot['ward_id']} {slot['unit']} {occ_p_chk.uhid if occ_p_chk else ''}".lower()
                     if q not in hay:
                         continue
                 filtered_slots.append(slot)
 
-            if not filtered_slots:
-                continue
+            if filtered_slots:
+                visible_wards.append((ward, filtered_slots))
+
+        for w_idx, (ward, filtered_slots) in enumerate(visible_wards):
             any_rendered = True
-
-            st.markdown(
-                f"<div class='rc-ward-header'>"
-                f"<div><strong>{html.escape(ward['ward_id'])} · {html.escape(ward['unit'])}</strong> "
-                f"<span style='font-size:0.76rem;opacity:0.7;margin-left:0.4rem;'>{html.escape(ward['floor'])}</span></div>"
-                f"<span class='rc-chip'>{ward['in_use']} In Use · {ward['empty']} Empty</span>"
-                f"</div>",
-                unsafe_allow_html=True,
+            high_acuity = sum(
+                1
+                for s in filtered_slots
+                if s["patient"] is not None and (evaluate_kdigo_aki(s["patient"]).overall_stage or 0) >= 2
             )
-
-            cols = st.columns(4)
-            for idx, slot in enumerate(filtered_slots):
-                occ_p = slot["patient"]
-                with cols[idx % 4]:
-                    if occ_p is None:
-                        st.markdown(
-                            f"<div class='rc-bed-box rc-bed-empty'>"
-                            f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
-                            f"<span class='rc-bed-id'>🛏️ {html.escape(slot['bed_id'])}</span>"
-                            f"<span style='font-size:0.75rem;color:#10B981;font-weight:700;'>● EMPTY</span>"
-                            f"</div>"
-                            f"<div class='rc-bed-meta'>{html.escape(slot['ward_id'])} · {html.escape(slot['unit'])}</div>"
-                            f"<div class='rc-bed-status' style='opacity:0.65;'>Available Bay</div>"
-                            f"</div>",
-                            unsafe_allow_html=True,
-                        )
-                        if st.button(f"{slot['bed_id']} · Empty", key=f"bed_{slot['unit']}_{slot['bed_id']}", width="stretch"):
-                            _inspect_empty_bed_modal(slot, user)
-                    else:
-                        ev = evaluate_kdigo_aki(occ_p)
-                        has_rrt = any(r.status == "Active" for r in occ_p.rrt_orders)
-                        has_meds = any(m.is_nephrotoxic_flagged and not m.pharmacist_checked for m in occ_p.medications)
-
-                        if ev.overall_stage == 3:
-                            border_accent, dot = "#EF4444", "🔴"
-                        elif ev.overall_stage == 2:
-                            border_accent, dot = "#F59E0B", "🟠"
-                        elif ev.overall_stage == 1:
-                            border_accent, dot = "#0EA5E9", "🔵"
+            acuity_note = f" · {high_acuity} Stage 2–3 AKI" if high_acuity else ""
+            expander_label = (
+                f"{ward['ward_id']} · {ward['unit']} ({ward['floor']}) — "
+                f"{ward['in_use']} In Use · {ward['empty']} Empty{acuity_note}"
+            )
+            should_expand = (
+                len(visible_wards) == 1
+                or ward_filter != "All Wards"
+                or bool(query.strip())
+                or w_idx == 0
+            )
+            with st.expander(expander_label, expanded=should_expand):
+                cols = st.columns(4)
+                for idx, slot in enumerate(filtered_slots):
+                    occ_p = slot["patient"]
+                    with cols[idx % 4]:
+                        if occ_p is None:
+                            st.markdown(
+                                f"<div class='rc-bed-box rc-bed-empty'>"
+                                f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
+                                f"<span class='rc-bed-id'>{html.escape(slot['bed_id'])}</span>"
+                                f"<span style='font-size:0.70rem;font-weight:700;letter-spacing:0.04em;'>AVAILABLE</span>"
+                                f"</div>"
+                                f"<div class='rc-bed-meta'>{html.escape(slot['ward_id'])} · {html.escape(slot['unit'])}</div>"
+                                f"<div class='rc-bed-status' style='opacity:0.65;'>Unoccupied Bay</div>"
+                                f"</div>",
+                                unsafe_allow_html=True,
+                            )
+                            if st.button(f"{slot['bed_id']} · Empty", key=f"bed_{slot['unit']}_{slot['bed_id']}", width="stretch"):
+                                _inspect_empty_bed_modal(slot, user)
                         else:
-                            border_accent, dot = "#10B981", "🟢"
+                            ev = evaluate_kdigo_aki(occ_p)
+                            has_rrt = any(r.status == "Active" for r in occ_p.rrt_orders)
+                            has_meds = any(m.is_nephrotoxic_flagged and not m.pharmacist_checked for m in occ_p.medications)
 
-                        icons = dot + (" 💉" if has_meds else "") + (" ⚙️" if has_rrt else "")
-                        st.markdown(
-                            f"<div class='rc-bed-box' style='border-left:4px solid {border_accent};'>"
-                            f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
-                            f"<span class='rc-bed-id'>🛏️ {html.escape(slot['bed_id'])}</span>"
-                            f"<span style='font-size:0.78rem;'>{icons}</span>"
-                            f"</div>"
-                            f"<div class='rc-bed-meta'>{html.escape(slot['ward_id'])} · {html.escape(slot['unit'])}</div>"
-                            f"<div class='rc-bed-status' style='color:#0891B2;'>IN USE · {html.escape(occ_p.uhid)}</div>"
-                            f"</div>",
-                            unsafe_allow_html=True,
-                        )
-                        if st.button(f"{slot['bed_id']} · Inspect", key=f"bed_{slot['unit']}_{slot['bed_id']}", width="stretch"):
-                            _inspect_occupied_bed_modal(slot, user)
+                            if ev.overall_stage == 3:
+                                border_accent, stage_code = "#B91C1C", "◆ S3"
+                            elif ev.overall_stage == 2:
+                                border_accent, stage_code = "#B45309", "▲ S2"
+                            elif ev.overall_stage == 1:
+                                border_accent, stage_code = "#1E40AF", "● S1"
+                            elif ev.overall_stage is None:
+                                border_accent, stage_code = "#6B7280", "○ INC"
+                            else:
+                                border_accent, stage_code = "#166534", "✓ OK"
+
+                            flags = [stage_code]
+                            if has_meds:
+                                flags.append("Rx")
+                            if has_rrt:
+                                flags.append("RRT")
+                            flag_str = "·".join(flags)
+
+                            st.markdown(
+                                f"<div class='rc-bed-box' style='border-left:4px solid {border_accent};'>"
+                                f"<div style='display:flex;justify-content:space-between;align-items:center;gap:0.3rem;flex-wrap:wrap;'>"
+                                f"<span class='rc-bed-id'>{html.escape(slot['bed_id'])}</span>"
+                                f"<span style='font-family:IBM Plex Mono,monospace;font-size:0.68rem;font-weight:600;color:{border_accent};white-space:nowrap;'>{flag_str}</span>"
+                                f"</div>"
+                                f"<div class='rc-bed-meta'>{html.escape(slot['ward_id'])} · {html.escape(slot['unit'])}</div>"
+                                f"<div class='rc-bed-status'>IN USE · {html.escape(occ_p.uhid)}</div>"
+                                f"</div>",
+                                unsafe_allow_html=True,
+                            )
+                            if st.button(f"{slot['bed_id']} · Inspect", key=f"bed_{slot['unit']}_{slot['bed_id']}", width="stretch"):
+                                _inspect_occupied_bed_modal(slot, user)
 
         if not any_rendered:
             st.info("No beds match current filters.")

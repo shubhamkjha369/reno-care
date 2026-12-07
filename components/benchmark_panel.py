@@ -39,14 +39,14 @@ def render_public_benchmark_explorer() -> None:
     with b_mimic:
         m1, m2, m3, m4 = st.columns(4)
         with m1:
-            render_metric_card("Real ICU Stays", f"{mimic_res['total_stays']} ({mimic_res['unique_subjects']} pts)", "MIMIC-IV Demo v2.2", "#06B6D4")
+            render_metric_card("Real ICU Stays", f"{mimic_res['total_stays']} ({mimic_res['unique_subjects']} pts)", "MIMIC-IV Demo v2.2", "#1B4965")
         with m2:
             s_cnt = mimic_res["stage_counts"]
-            render_metric_card("AKI Detected (SCr/UO)", str(s_cnt.get("Stage 1", 0) + s_cnt.get("Stage 2", 0) + s_cnt.get("Stage 3", 0)), f"S1:{s_cnt.get('Stage 1',0)} · S2:{s_cnt.get('Stage 2',0)} · S3:{s_cnt.get('Stage 3',0)}", "#EF4444")
+            render_metric_card("AKI Detected (SCr/UO)", str(s_cnt.get("Stage 1", 0) + s_cnt.get("Stage 2", 0) + s_cnt.get("Stage 3", 0)), f"S1:{s_cnt.get('Stage 1',0)} · S2:{s_cnt.get('Stage 2',0)} · S3:{s_cnt.get('Stage 3',0)}", "#B91C1C")
         with m3:
-            render_metric_card("Weight Recorded (OMR)", f"{mimic_res['stays_with_weight']} / {mimic_res['total_stays']}", "Unimputed when absent", "#F59E0B")
+            render_metric_card("Weight Recorded (OMR)", f"{mimic_res['stays_with_weight']} / {mimic_res['total_stays']}", "Unimputed when absent", "#B45309")
         with m4:
-            render_metric_card("SCr / UO Coverage", f"{mimic_res['stays_with_scr']} / {mimic_res['stays_with_uo']}", "Verified lab & output events", "#10B981")
+            render_metric_card("SCr / UO Coverage", f"{mimic_res['stays_with_scr']} / {mimic_res['stays_with_uo']}", "Verified lab & output events", "#166534")
 
         render_clinical_table(mimic_res["summary_df"].head(40).to_dict("records"))
 
@@ -60,26 +60,26 @@ def render_public_benchmark_explorer() -> None:
             with c1:
                 fig_s = build_scr_egfr_trend_chart(sel_rec)
                 if fig_s is not None:
-                    st.plotly_chart(fig_s, width="stretch")
+                    st.plotly_chart(fig_s, key=f"bench_scr_{sel_rec.uhid}", width="stretch")
                 else:
                     st.info("No SCr points in stay window.")
             with c2:
                 fig_u = build_uo_kdigo_chart(sel_rec)
                 if fig_u is not None:
-                    st.plotly_chart(fig_u, width="stretch")
+                    st.plotly_chart(fig_u, key=f"bench_uo_{sel_rec.uhid}", width="stretch")
                 else:
                     st.info("No UO points in stay window.")
 
     with b_uci:
         u1, u2, u3, u4 = st.columns(4)
         with u1:
-            render_metric_card("Real CKD Records", str(uci_res["total_records"]), f"CKD:{uci_res['class_counts'].get('ckd',0)} · Non-CKD:{uci_res['class_counts'].get('notckd',0)}", "#06B6D4")
+            render_metric_card("Real CKD Records", str(uci_res["total_records"]), f"CKD:{uci_res['class_counts'].get('ckd',0)} · Non-CKD:{uci_res['class_counts'].get('notckd',0)}", "#1B4965")
         with u2:
-            render_metric_card("Missing SCr (`?`)", str(uci_res["missing_scr_count"]), "Never imputed as 0", "#F59E0B")
+            render_metric_card("Missing SCr (?)", str(uci_res["missing_scr_count"]), "Never imputed as 0", "#B45309")
         with u3:
-            render_metric_card("Pediatric (<18y)", str(uci_res["pediatric_under_18"]), "Adult CKD-EPI gated out", "#8B5CF6")
+            render_metric_card("Pediatric (<18y)", str(uci_res["pediatric_under_18"]), "Adult CKD-EPI gated out", "#33658A")
         with u4:
-            render_metric_card("Median eGFR Range", f"{uci_res['median_egfr_if_female']}–{uci_res['median_egfr_if_male']}", "Female–Male bounds (mL/min)", "#10B981")
+            render_metric_card("Median eGFR Range", f"{uci_res['median_egfr_if_female']}–{uci_res['median_egfr_if_male']}", "Female–Male bounds (mL/min)", "#166534")
 
         st.caption(uci_res["limitation_note"])
         render_clinical_table(uci_res["dataframe"].head(40).to_dict("records"))

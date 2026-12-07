@@ -430,6 +430,40 @@ def add_medication_order(uhid: str, med: MedicationOrder, actor_role: str) -> Pa
     return p
 
 
+def remove_medication_order(
+    uhid: str,
+    med_id: str,
+    actor_role: str,
+    reason: str = "Discontinued / held per renal review",
+) -> PatientRecord:
+    """Discontinue/remove a medication order while archiving the action in the immutable ledger."""
+    init_storage()
+    clean_reason = reason.strip() or "Discontinued / held per renal review"
+    with _DB_LOCK:
+        p = get_patient(uhid)
+        if p is None:
+            raise ValueError(f"Patient {uhid} not found.")
+        target_idx = next((i for i, m in enumerate(p.medications) if m.med_id == med_id), None)
+        if target_idx is None:
+            raise ValueError(f"Medication {med_id} not found.")
+        removed = p.medications.pop(target_idx)
+        save_patient(p)
+        _append_immutable_ledger(
+            uhid,
+            "MEDICATION_REMOVED",
+            actor_role,
+            json.dumps({"reason": clean_reason, "removed_medication": removed.model_dump(mode="json")}),
+        )
+        log_audit_event(
+            actor_role=actor_role,
+            action_type="MEDICATION_DISCONTINUED",
+            uhid=uhid,
+            summary=f"Removed medication {removed.drug_name} ({removed.med_id}). Reason: {clean_reason}",
+            nabh_chapter="MOM",
+        )
+        return p
+
+
 def list_consults() -> list[dict[str, Any]]:
     init_storage()
     conn = _connect()
@@ -582,3 +616,111 @@ def get_ward_bed_map(
         )
 
     return wards_out
+
+
+def transfer_patient_bed(
+    uhid: str,
+    target_unit: str,
+    target_bed: str,
+    actor_role: str,
+    transfer_note: str = "",
+) -> PatientRecord:
+    """Transfer an admitted patient to a vacant bed/ward while appending to the immutable ledger."""
+    init_storage()
+    clean_bed = target_bed.strip()
+    if not clean_bed:
+        raise ValueError("Target bed identifier cannot be empty.")
+
+    valid_units = {w["unit"] for w in HOSPITAL_WARD_REGISTRY}
+    if target_unit not in valid_units:
+        raise ValueError(f"Unknown destination ward unit '{target_unit}'.")
+
+    with _DB_LOCK:
+        patient = get_patient(uhid)
+        if patient is None:
+            raise ValueError(f"Patient {uhid} not found.")
+
+        old_unit = patient.unit
+        old_bed = patient.bed_number
+        if old_unit == target_unit and old_bed.strip().upper() == clean_bed.upper():
+            raise ValueError(f"Patient {uhid} is already assigned to {target_unit} ({clean_bed}).")
+
+        for existing in list_patients():
+            if existing.uhid != uhid and existing.unit == target_unit and existing.bed_number.strip().upper() == clean_bed.upper():
+                raise ValueError(f"Destination bed {clean_bed} in {target_unit} is already occupied by {existing.uhid}.")
+
+        patient.unit = target_unit  # type: ignore[assignment]
+        patient.bed_number = clean_bed
+        if target_unit == "Nephrology OPD":
+            patient.is_discharged_aki_survivor = True
+
+        save_patient(patient)
+        _append_immutable_ledger(
+            uhid,
+            "PATIENT_BED_TRANSFERRED",
+            actor_role,
+            json.dumps(
+                {
+                    "from_unit": old_unit,
+                    "from_bed": old_bed,
+                    "to_unit": target_unit,
+                    "to_bed": clean_bed,
+                    "note": transfer_note.strip() or "Ward transfer",
+                }
+            ),
+        )
+        log_audit_event(
+            actor_role=actor_role,
+            action_type="BED_TRANSFER",
+            uhid=uhid,
+            summary=f"Transferred from {old_unit} ({old_bed}) to {target_unit} ({clean_bed}). {transfer_note.strip()}".strip(),
+            nabh_chapter="AAC / COP",
+        )
+        return patient
+
+
+def discharge_or_remove_from_bed(
+    uhid: str,
+    actor_role: str,
+    reason: str = "Clinical discharge / bed vacated",
+) -> str:
+    """Remove an active patient assignment from a bed while preserving an immutable ledger archive."""
+    init_storage()
+    clean_reason = reason.strip() or "Clinical discharge / bed vacated"
+    with _DB_LOCK:
+        patient = get_patient(uhid)
+        if patient is None:
+            raise ValueError(f"Patient {uhid} not found.")
+
+        old_unit = patient.unit
+        old_bed = patient.bed_number
+        _append_immutable_ledger(
+            uhid,
+            "BED_VACATED_DISCHARGED",
+            actor_role,
+            json.dumps(
+                {
+                    "uhid": uhid,
+                    "vacated_unit": old_unit,
+                    "vacated_bed": old_bed,
+                    "reason": clean_reason,
+                    "final_snapshot": patient.model_dump(mode="json"),
+                }
+            ),
+        )
+
+        conn = _connect()
+        try:
+            conn.execute("DELETE FROM patients WHERE uhid = ?", (uhid,))
+            conn.commit()
+        finally:
+            conn.close()
+
+        log_audit_event(
+            actor_role=actor_role,
+            action_type="BED_VACATED",
+            uhid=uhid,
+            summary=f"Removed from {old_unit} ({old_bed}). Reason: {clean_reason}",
+            nabh_chapter="AAC / COP",
+        )
+        return f"Vacated {old_bed} ({old_unit}) for {uhid}."

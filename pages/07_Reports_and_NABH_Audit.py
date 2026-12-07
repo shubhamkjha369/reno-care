@@ -9,7 +9,7 @@ st.set_page_config(page_title="NABH Audit — RenalCare OS", page_icon="📋", l
 
 from components.benchmark_panel import render_public_benchmark_explorer
 from components.sidebar import render_shared_sidebar
-from components.ui_helpers import render_clinical_table, render_metric_card, render_page_header, require_auth_and_page
+from components.ui_helpers import render_clinical_table, render_metric_card, render_page_header, require_auth_and_page, t_label
 from services.analytics_service import compute_nabh_quality_summary, redact_pii_text
 from services.clinical_service import compute_ckd_epi_2021_egfr, evaluate_kdigo_aki
 from services.patient_service import list_audit_events, list_immutable_ledger, list_patients
@@ -20,7 +20,11 @@ from utils.formatting import fmt_pct, mask_uhid_for_log
 def main() -> None:
     user = require_auth_and_page("nabh_audit")
     render_shared_sidebar("nabh_audit")
-    render_page_header("NABH Audit & Export", f"Quality Governance ({user.clearance_level}) · De-Identified Scope")
+    render_page_header(
+        t_label("Clinical Quality Audit & GDPR Cohort Export", "Audit Qualità Clinica ed Esportazione GDPR"),
+        f"Pseudonymized Governance ({user.clearance_level}) · Research & Accreditation Compliance",
+        data_badge="GDPR PSEUDONYMIZED",
+    )
 
     patients = list_patients()
     nabh = compute_nabh_quality_summary(patients)
@@ -28,14 +32,14 @@ def main() -> None:
 
     c1, c2, c3, c4 = st.columns(4)
     with c1:
-        render_metric_card("MOM Check Rate", fmt_pct(nabh["mom_check_compliance_pct"]), f"{nabh['checked_nephrotoxic_meds']} / {nabh['flagged_nephrotoxic_meds']} signed", "#06B6D4")
+        render_metric_card("Med Stewardship Rate", fmt_pct(nabh["mom_check_compliance_pct"]), f"{nabh['checked_nephrotoxic_meds']} / {nabh['flagged_nephrotoxic_meds']} verified", "#1B4965")
     with c2:
-        render_metric_card("RRT Safety Verified", fmt_pct(nabh["rrt_anticoag_checked_pct"]), f"{nabh['total_rrt_orders']} orders", "#10B981")
+        render_metric_card("RRT Safety Verified", fmt_pct(nabh["rrt_anticoag_checked_pct"]), f"{nabh['total_rrt_orders']} orders", "#166534")
     with c3:
-        render_metric_card("Audit Events", str(nabh["total_audit_events"]), "Append-only IST trail", "#38BDF8")
+        render_metric_card("Audit Events", str(nabh["total_audit_events"]), "Append-only immutable trail", "#33658A")
     with c4:
         missing_baseline = sum(1 for p in patients if p.baseline_scr_mg_dl is None)
-        render_metric_card("Missing Baselines", str(missing_baseline), "Unimputed (strict mode)", "#F59E0B")
+        render_metric_card("Missing Baselines", str(missing_baseline), "Unimputed (strict scientific mode)", "#B45309")
 
     st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
 

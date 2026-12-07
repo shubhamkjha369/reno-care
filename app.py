@@ -25,6 +25,7 @@ from components.ui_helpers import (
     render_page_header,
     require_auth_and_page,
     set_selected_uhid,
+    t_label,
 )
 from models.schemas import PatientRecord
 from services.analytics_service import compute_dashboard_kpis, compute_nabh_quality_summary
@@ -166,8 +167,8 @@ def main() -> None:
     user = require_auth_and_page("overview")
     render_shared_sidebar("overview")
     render_page_header(
-        "Command Overview",
-        f"Scoped to {user.department_label} ({user.clearance_level})",
+        t_label("Clinical Command Overview", "Quadro Clinico Generale"),
+        f"{user.department_label} ({user.clearance_level})",
         show_refs_popover=True,
     )
 
@@ -179,16 +180,16 @@ def main() -> None:
 
     c1, c2, c3, c4, c5 = st.columns(5)
     with c1:
-        render_metric_card("Scoped Beds", f"{kpis['icu_patients']} / {kpis['total_patients']}", user.department_label, "#0891B2")
+        render_metric_card(t_label("Scoped Cohort", "Coorte Reparto"), f"{kpis['icu_patients']} / {kpis['total_patients']}", user.department_label, "#1B4965")
     with c2:
-        render_metric_card("Stage 2–3 AKI", str(kpis["aki_stage_2_or_3"]), "Acute escalations", "#EF4444")
+        render_metric_card(t_label("Stage 2–3 AKI", "AKI Stadio 2–3"), str(kpis["aki_stage_2_or_3"]), "Acute escalations", "#B91C1C")
     with c3:
-        render_metric_card("Active RRT", str(kpis["active_rrt_patients"]), "CRRT / SLED", "#0EA5E9")
+        render_metric_card(t_label("Active RRT", "RRT Attiva"), str(kpis["active_rrt_patients"]), "CRRT / SLED", "#33658A")
     with c4:
-        render_metric_card("Meds Due", str(kpis["pending_drug_checks"]), f"MOM {fmt_pct(nabh['mom_check_compliance_pct'])}", "#F59E0B")
+        render_metric_card(t_label("Pending Rx Review", "Revisioni Farmaci"), str(kpis["pending_drug_checks"]), f"Stewardship {fmt_pct(nabh['mom_check_compliance_pct'])}", "#B45309")
     with c5:
         pending_dept = sum(1 for c in consults if c["status"] != "Reviewed & Signed")
-        render_metric_card("Consults", str(pending_dept), f"OPD {kpis['post_aki_opd_count']} · Tx {kpis['transplant_count']}", "#10B981")
+        render_metric_card(t_label("Open Consults", "Consulenze Aperte"), str(pending_dept), f"OPD {kpis['post_aki_opd_count']} · Tx {kpis['transplant_count']}", "#166534")
 
     st.markdown("<div style='height:0.65rem;'></div>", unsafe_allow_html=True)
 
@@ -269,10 +270,10 @@ def main() -> None:
 
     with right:
         with st.container(border=True):
-            st.plotly_chart(build_unit_stage_distribution_chart(patients), width="stretch")
+            st.plotly_chart(build_unit_stage_distribution_chart(patients), key=f"overview_acuity_{user.username}", width="stretch")
 
         with st.container(border=True):
-            st.markdown("#### Priority Feed")
+            st.markdown(f"#### {t_label('Clinical Priority & Consults', 'Priorità Cliniche e Consulenze')}")
             shown = 0
             if user.identified_chart_access:
                 for p in patients:
@@ -281,10 +282,10 @@ def main() -> None:
                         st.markdown(f"**{p.bed_number}** · `{p.uhid}` &nbsp; {kdigo_pill_html(ev.overall_stage)}", unsafe_allow_html=True)
                         shown += 1
                 for c in [c for c in consults if c["status"] != "Reviewed & Signed"][:3]:
-                    st.caption(f"⚡ `{c['consult_id']}` ({c['urgency']}) · {c['uhid']} — {c['clinical_summary'][:72]}")
+                    st.caption(f"[{c['urgency']}] `{c['consult_id']}` · {c['uhid']} — {c['clinical_summary'][:72]}")
                     shown += 1
             else:
-                st.caption(f"Quality summary active across {len(patients)} tracked stays (PHI hidden).")
+                st.caption(f"Pseudonymized governance cohort across {len(patients)} stays (GDPR PHI restricted).")
                 shown = 1
             if shown == 0:
                 st.caption("No active escalations in this department.")
