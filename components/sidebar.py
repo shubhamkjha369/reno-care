@@ -15,7 +15,7 @@ from components.ui_helpers import (
     set_selected_uhid,
 )
 from integrations.abdm_simulator import get_integration_status
-from services.auth_service import PageKey, has_page_access
+from services.auth_service import PageKey, has_action_permission, has_page_access
 from services.patient_service import init_storage
 
 _NAV_ITEMS: list[tuple[PageKey, str, str, str]] = [
@@ -120,20 +120,21 @@ def render_shared_sidebar(active_page: PageKey | None = None) -> None:
             )
             st.session_state["_sidebar_last_uhid"] = chosen_uhid
             set_selected_uhid(chosen_uhid)
-        elif not user.identified_chart_access:
+        elif not user.identified_chart_access and user.allowed_units:
             st.divider()
             st.caption("De-identified quality governance scope (patient bedside charts hidden).")
 
-        st.divider()
-        with st.popover("System & Data", icon=":material/tune:", width="stretch"):
-            st.caption("Open Clinical Data · MIMIC-IV v2.2 & UCI CKD")
-            statuses = get_integration_status()
-            for key, info in statuses.items():
-                label = key.replace("_", " ").upper()
-                badge = "🟢 Ready" if "Configured" in info["status"] else "⚪ Unconfigured"
-                st.markdown(f"**{label}** · {badge}")
+        if has_action_permission(user, "manage_integrations"):
             st.divider()
-            if st.button("Reset Showcase Dataset", key="reset_demo_seed_btn", icon=":material/refresh:", width="stretch"):
-                init_storage(force_reset=True)
-                st.success("Open showcase dataset restored.")
-                st.rerun()
+            with st.popover("Dev Settings & Status", icon=":material/tune:", width="stretch"):
+                st.caption("Developer-Only Integration & Data Controls")
+                statuses = get_integration_status()
+                for key, info in statuses.items():
+                    label = key.replace("_", " ").upper()
+                    badge = "🟢 Ready" if "Configured" in info["status"] else "⚪ Unconfigured"
+                    st.markdown(f"**{label}** · {badge}")
+                st.divider()
+                if st.button("Reset Showcase Dataset", key="reset_demo_seed_btn", icon=":material/refresh:", width="stretch"):
+                    init_storage(force_reset=True)
+                    st.success("Open showcase dataset restored.")
+                    st.rerun()

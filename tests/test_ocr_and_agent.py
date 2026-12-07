@@ -1,9 +1,11 @@
-"""Tests for PyMuPDF/OpenCV OCR pipeline and LangGraph HITL interrupt/resume workflow."""
+"""Tests for PyMuPDF/OpenCV OCR pipeline, headless Pillow fallback, and LangGraph HITL workflow."""
 
-import numpy as np
-import cv2
+import io
+
+from PIL import Image
 import pytest
 
+import services.ocr_service as ocr_service
 from services.agent_service import resume_ocr_intake_workflow, start_ocr_intake_workflow
 from services.ocr_service import analyze_clinical_document, load_demo_asset_bytes
 from services.patient_service import get_patient, list_audit_events
@@ -30,14 +32,38 @@ def test_png_doctor_slip_opencv_and_drug_matching():
     assert any("NSAID" in d for d in res.extraction.matched_renal_drugs)
 
 
+def _make_blank_png_bytes(width: int = 400, height: int = 300) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (width, height), color=(245, 245, 245)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def test_unknown_image_never_fabricates_values():
-    blank = np.full((300, 400, 3), 245, dtype=np.uint8)
-    ok, buf = cv2.imencode(".png", blank)
-    assert ok
-    res = analyze_clinical_document("unknown_photo.png", buf.tobytes(), "Doctor Slip / Prescription")
+    res = analyze_clinical_document("unknown_photo.png", _make_blank_png_bytes(), "Doctor Slip / Prescription")
     assert any("Integration not configured" in w for w in res.extraction.warnings)
     for f in res.extraction.fields:
         assert "Information unavailable" in f.extracted_value
+
+
+def test_pillow_fallback_when_opencv_unavailable(monkeypatch):
+    monkeypatch.setattr(ocr_service, "cv2", None)
+
+    pdf_name, pdf_bytes = load_demo_asset_bytes("data/demo/sample_lab_report.pdf")
+    pdf_res = analyze_clinical_document(pdf_name, pdf_bytes, "Printed Lab Report")
+    assert pdf_res.annotated_image_bytes is not None
+    assert any(f.field_name == "UHID" and f.extracted_value == "MIMIC-10006053" for f in pdf_res.extraction.fields)
+
+    png_name, png_bytes = load_demo_asset_bytes("data/demo/sample_doctor_slip.png")
+    png_res = analyze_clinical_document(png_name, png_bytes, "Doctor Slip / Prescription")
+    assert png_res.extraction.image_width == 920
+    assert png_res.extraction.image_height == 620
+    assert png_res.extraction.sharpness_score > 35.0
+    assert len(png_res.detected_regions_xywh) >= 2
+    assert "Pillow+NumPy" in png_res.extraction.engine_used
+    assert any("Vancomycin" in d for d in png_res.extraction.matched_renal_drugs)
+
+    blank_res = analyze_clinical_document("unknown_photo.png", _make_blank_png_bytes(), "Doctor Slip / Prescription")
+    assert any("Integration not configured" in w for w in blank_res.extraction.warnings)
 
 
 def test_unsupported_extension_raises():

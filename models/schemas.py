@@ -14,6 +14,7 @@ ClinicalRole = Literal[
     "Clinical Pharmacist",
     "Transplant Coordinator",
     "Hospital Quality / NABH Lead",
+    "Developer / System Admin",
 ]
 
 

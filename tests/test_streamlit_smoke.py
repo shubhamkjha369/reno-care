@@ -15,7 +15,7 @@ CLINICAL_PAGES = [
     ("pages/03_RRT_and_Drug_Guardrails.py", "pharm_verma"),
     ("pages/04_OCR_and_Agent_Intake.py", "dr_mehta"),
     ("pages/05_Post_AKI_CKD_and_Transplant.py", "dr_mehta"),
-    ("pages/06_Interoperability_and_n8n.py", "dr_mehta"),
+    ("pages/06_Interoperability_and_n8n.py", "dev_admin"),
     ("pages/07_Reports_and_NABH_Audit.py", "nabh_rao"),
 ]
 
@@ -142,10 +142,26 @@ def test_spatial_bed_grid_for_nurse_isolation_and_click():
     assert not at_ocr.exception
     assert any("AWAITING_HUMAN_REVIEW" in i.value for i in at_ocr.info)
 
+    # Clinicians (even L4 Consultant) MUST be blocked from Interoperability & Dev Settings
+    at_cli_interop = AppTest.from_file(str(ROOT / "pages/06_Interoperability_and_n8n.py"), default_timeout=25)
+    at_cli_interop.session_state["auth_username"] = "dr_mehta"
+    at_cli_interop.run()
+    assert not at_cli_interop.exception
+    assert any("Access Restricted" in m.value for m in at_cli_interop.markdown)
+
+    # Clinician sidebar MUST NOT expose Interoperability nav or Dev Settings
+    at_cli_home = AppTest.from_file(str(ROOT / "app.py"), default_timeout=25)
+    at_cli_home.session_state["auth_username"] = "dr_mehta"
+    at_cli_home.run()
+    assert not at_cli_home.exception
+    assert not any(b.label == "Interoperability" for b in at_cli_home.button)
+
+    # Developer account CAN open Interoperability & Dev Settings and validate HL7 (no patient dropdown)
     at_hl7 = AppTest.from_file(str(ROOT / "pages/06_Interoperability_and_n8n.py"), default_timeout=25)
-    at_hl7.session_state["auth_username"] = "dr_mehta"
+    at_hl7.session_state["auth_username"] = "dev_admin"
     at_hl7.run()
     assert not at_hl7.exception
+    assert not any("Select Patient" in sb.label or "Medical ICU" in sb.label for sb in at_hl7.selectbox)
     parse_btn = [b for b in at_hl7.button if "Parse & Validate HL7 Message" in b.label][0]
     parse_btn.click().run()
     assert not at_hl7.exception

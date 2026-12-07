@@ -40,6 +40,7 @@ ActionKey = Literal[
     "hl7_commit",
     "validate_csv",
     "export_deidentified",
+    "manage_integrations",
 ]
 
 UnitName = Literal["Medical ICU", "Surgical ICU", "Transplant ICU", "Nephrology OPD"]
@@ -76,7 +77,7 @@ _DEMO_ACCOUNTS: list[ClinicalUserAccount] = [
         clearance_level="L4",
         department_label="All Renal Units & OPD",
         allowed_units=["Surgical ICU", "Medical ICU", "Transplant ICU", "Nephrology OPD"],
-        allowed_pages=["overview", "icu_board", "patient_chart", "rrt_drugs", "ocr_hitl", "ckd_transplant", "interoperability"],
+        allowed_pages=["overview", "icu_board", "patient_chart", "rrt_drugs", "ocr_hitl", "ckd_transplant"],
         allowed_actions=[
             "admit_patient",
             "log_nurse_io",
@@ -88,7 +89,6 @@ _DEMO_ACCOUNTS: list[ClinicalUserAccount] = [
             "ocr_hitl_commit",
             "update_opd",
             "update_transplant",
-            "hl7_commit",
         ],
         identified_chart_access=True,
         demo_pin_hint="0000",
@@ -144,7 +144,7 @@ _DEMO_ACCOUNTS: list[ClinicalUserAccount] = [
         clearance_level="L3",
         department_label="Transplant ICU Only",
         allowed_units=["Transplant ICU"],
-        allowed_pages=["overview", "patient_chart", "ckd_transplant", "interoperability"],
+        allowed_pages=["overview", "patient_chart", "ckd_transplant"],
         allowed_actions=["update_transplant"],
         identified_chart_access=True,
         demo_pin_hint="4444",
@@ -158,11 +158,25 @@ _DEMO_ACCOUNTS: list[ClinicalUserAccount] = [
         clearance_level="L4",
         department_label="Hospital Quality & Audit (De-Identified)",
         allowed_units=["Surgical ICU", "Medical ICU", "Transplant ICU", "Nephrology OPD"],
-        allowed_pages=["overview", "interoperability", "nabh_audit"],
+        allowed_pages=["overview", "nabh_audit"],
         allowed_actions=["validate_csv", "export_deidentified"],
         identified_chart_access=False,
         demo_pin_hint="5555",
         pin_hash=_hash_pin("5555"),
+    ),
+    ClinicalUserAccount(
+        username="dev_admin",
+        display_name="DevOps / Platform",
+        staff_title="Platform Developer",
+        role="Developer / System Admin",
+        clearance_level="L4",
+        department_label="System Integrations & APIs",
+        allowed_units=[],
+        allowed_pages=["interoperability"],
+        allowed_actions=["manage_integrations"],
+        identified_chart_access=False,
+        demo_pin_hint="9999",
+        pin_hash=_hash_pin("9999"),
     ),
 ]
 
@@ -204,7 +218,7 @@ def has_action_permission(user: ClinicalUserAccount | None, action: ActionKey) -
 
 def filter_patients_for_user(patients: list[PatientRecord], user: ClinicalUserAccount | None) -> list[PatientRecord]:
     """Strictly scope patients by the authenticated user's department assignment."""
-    if user is None:
+    if user is None or not user.allowed_units:
         return []
     if not user.identified_chart_access:
         # Quality/NABH leads use aggregated metrics & anonymized export rather than identified chart lists

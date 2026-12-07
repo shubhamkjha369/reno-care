@@ -10,14 +10,15 @@ Interactive Python & Streamlit critical-care nephrology workspace paired with a 
 ## Core Capabilities
 
 - **Department-Scoped RBAC Login & Isolation (`services/auth_service.py`):**
-  - Local PBKDF2-HMAC-SHA256 demo login with 6 role & clearance levels (`L2`–`L4`):
+  - Local PBKDF2-HMAC-SHA256 demo login across 6 clinical/quality accounts (`L2`–`L4`) plus a dedicated Developer account:
     - `dr_mehta` / PIN `0000` (`L4`, Consultant Nephrologist — all renal units)
     - `dr_nair_sicu` / PIN `1111` (`L3`, ICU Resident — Surgical ICU only)
     - `rn_priya_micu` / PIN `2222` (`L2`, ICU Nurse — Medical ICU only)
     - `pharm_verma` / PIN `3333` (`L3`, Clinical Pharmacist — MOM renal drug stewardship)
     - `coord_kapoor` / PIN `4444` (`L3`, Transplant Coordinator — Transplant ICU & THOTA/NOTTO only)
     - `nabh_rao` / PIN `5555` (`L4`, NABH Quality Lead — de-identified governance & audit exports only)
-  - Dynamic sidebar links, patient lists, and page routes strictly enforce unit & role clearance (`403` guard + audit logging).
+    - `dev_admin` / PIN `9999` (`L4`, Developer / System Admin — Interoperability, MLLP Gateway & `.env` API configuration only; zero clinical chart access)
+  - Dynamic sidebar links, patient lists, dev integration panels, and page routes strictly enforce role clearance (`403` guard + audit logging).
 - **Dashboard Patient Admission, Spatial Ward Bed Map & RRT Search (`app.py`, `pages/01_ICU_Kidney_Board.py`, `pages/03_RRT_and_Drug_Guardrails.py`):**
   - Roles cleared for patient care (`ICU Nurse`, `ICU Resident`, `Consultant Nephrologist`) can admit new patients (`Add Patient`), log bedside/lab reads (`Log Read`), inspect compact spatial ward bed icons (`Empty` vs `In Use` modals), and search/select patients by UHID/Name/Bed in `RRT & Meds` to track chronological RRT sessions & administered medications.
   - Every admission and manual read appends to `immutable_clinical_ledger` protected by SQLite `BEFORE UPDATE` and `BEFORE DELETE` abort triggers.
@@ -41,6 +42,6 @@ streamlit run app.py
 # Launch decoupled FastAPI backend (port 8000)
 uvicorn api.main:app --reload
 
-# Run full 40-test pytest + AppTest verification suite
+# Run full pytest + AppTest verification suite
 python -m pytest -v
 ```

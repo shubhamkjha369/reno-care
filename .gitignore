@@ -15,6 +15,8 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+.mnem/
+*.kuzu*
 
 # Runtime SQLite database (auto-generated on startup from data/demo/clinical_records.json)
 *.db

@@ -71,6 +71,23 @@ def test_department_isolation_and_action_permissions():
     assert not has_action_permission(nabh, "admit_patient")
     assert not can_access_patient(nabh, all_pts[0])
 
+    # Developer ONLY sees Interoperability & Dev Settings (no ward patients, no clinical modules)
+    dev = get_account_by_username("dev_admin")
+    assert dev is not None and dev.role == "Developer / System Admin"
+    assert has_page_access(dev, "interoperability")
+    assert has_action_permission(dev, "manage_integrations")
+    assert not has_page_access(dev, "overview")
+    assert not has_page_access(dev, "patient_chart")
+    assert filter_patients_for_user(all_pts, dev) == []
+    assert not can_access_patient(dev, all_pts[0])
+
+    # Clinical / Quality accounts CANNOT access Interoperability or Dev API settings
+    for uname in ("dr_mehta", "dr_nair_sicu", "rn_priya_micu", "pharm_verma", "coord_kapoor", "nabh_rao"):
+        acct = get_account_by_username(uname)
+        assert acct is not None
+        assert not has_page_access(acct, "interoperability")
+        assert not has_action_permission(acct, "manage_integrations")
+
 
 def test_admit_patient_and_immutable_sqlite_triggers():
     now_dt = datetime.now(timezone.utc)

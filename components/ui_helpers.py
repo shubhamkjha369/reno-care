@@ -221,23 +221,75 @@ def inject_clinical_theme() -> None:
             color: #FFFFFF !important;
             fill: #FFFFFF !important;
         }}
-        /* Segmented controls */
+        /* Segmented controls & pills (stButtonGroup / segmented_control / segmented_controlActive) */
+        [data-testid="stButtonGroup"],
         [data-baseweb="button-group"] {{
             background-color: {tab_bg} !important;
             border-radius: 10px !important;
             padding: 2px !important;
             border: 1px solid {border_col} !important;
         }}
-        [data-baseweb="button-group"] button {{
+        [data-testid="stButtonGroup"] button,
+        [data-baseweb="button-group"] button,
+        button[data-testid="stBaseButton-segmented_control"],
+        button[kind="segmented_control"],
+        button[data-testid="stBaseButton-pills"],
+        button[kind="pills"] {{
             background-color: transparent !important;
-            color: {text_muted} !important;
-            border: none !important;
+            color: {chip_fg} !important;
+            border: 1px solid transparent !important;
         }}
+        [data-testid="stButtonGroup"] button *,
+        [data-baseweb="button-group"] button *,
+        button[data-testid="stBaseButton-segmented_control"] *,
+        button[kind="segmented_control"] *,
+        button[data-testid="stBaseButton-pills"] *,
+        button[kind="pills"] * {{
+            color: {chip_fg} !important;
+            fill: {chip_fg} !important;
+        }}
+        [data-testid="stButtonGroup"] button:hover,
+        [data-baseweb="button-group"] button:hover,
+        button[data-testid="stBaseButton-segmented_control"]:hover,
+        button[kind="segmented_control"]:hover,
+        button[data-testid="stBaseButton-pills"]:hover,
+        button[kind="pills"]:hover {{
+            background-color: {surface_hover} !important;
+            color: {text_primary} !important;
+            border-color: #0891B2 !important;
+        }}
+        [data-testid="stButtonGroup"] button:hover *,
+        [data-baseweb="button-group"] button:hover *,
+        button[data-testid="stBaseButton-segmented_control"]:hover *,
+        button[kind="segmented_control"]:hover * {{
+            color: {text_primary} !important;
+            fill: {text_primary} !important;
+        }}
+        button[data-testid="stBaseButton-segmented_controlActive"],
+        button[data-testid="stBaseButton-segmented_controlActive"]:hover,
+        button[kind="segmented_controlActive"],
+        button[kind="segmented_controlActive"]:hover,
+        button[data-testid="stBaseButton-pillsActive"],
+        button[kind="pillsActive"],
+        [data-testid="stButtonGroup"] button[aria-checked="true"],
+        [data-testid="stButtonGroup"] button[aria-pressed="true"],
         [data-baseweb="button-group"] button[aria-checked="true"],
         [data-baseweb="button-group"] button[aria-pressed="true"] {{
-            background-color: {surface_solid} !important;
-            color: {text_primary} !important;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.14) !important;
+            background-color: {"#0E7490" if is_dark else "#0891B2"} !important;
+            color: #FFFFFF !important;
+            border: 1px solid {"#22D3EE" if is_dark else "#0E7490"} !important;
+            box-shadow: 0 1px 4px rgba(0, 0, 0, {"0.35" if is_dark else "0.14"}) !important;
+        }}
+        button[data-testid="stBaseButton-segmented_controlActive"] *,
+        button[kind="segmented_controlActive"] *,
+        button[data-testid="stBaseButton-pillsActive"] *,
+        button[kind="pillsActive"] *,
+        [data-testid="stButtonGroup"] button[aria-checked="true"] *,
+        [data-testid="stButtonGroup"] button[aria-pressed="true"] *,
+        [data-baseweb="button-group"] button[aria-checked="true"] *,
+        [data-baseweb="button-group"] button[aria-pressed="true"] * {{
+            color: #FFFFFF !important;
+            fill: #FFFFFF !important;
         }}
         /* Popover containers, inner BaseWeb portal divs, Dialog modals, Dropdown menus, Expanders, File Dropzones */
         [data-baseweb="popover"],
@@ -794,8 +846,10 @@ def render_login_portal() -> None:
         with st.container(border=True):
             st.markdown("#### Demo Department Accounts (1-Click Switch)")
             accounts = list_demo_accounts()
+            clinical_accts = [a for a in accounts if a.role != "Developer / System Admin"]
+            dev_accts = [a for a in accounts if a.role == "Developer / System Admin"]
             cols = st.columns(2)
-            for idx, acct in enumerate(accounts):
+            for idx, acct in enumerate(clinical_accts):
                 with cols[idx % 2]:
                     with st.container(border=True):
                         st.markdown(
@@ -813,6 +867,24 @@ def render_login_portal() -> None:
                             set_authenticated_user(acct)
                             log_audit_event(acct.role, "RBAC_DEMO_LOGIN", "SYSTEM", f"Demo login as {acct.username} ({acct.clearance_level} · {acct.department_label}).", "IMS / COP")
                             st.rerun()
+
+            for acct in dev_accts:
+                with st.container(border=True):
+                    st.markdown(
+                        f"<div style='display:flex;justify-content:space-between;align-items:center;'>"
+                        f"<strong>{html.escape(acct.display_name)}</strong>"
+                        f"<span class='rc-chip rc-chip-demo'>DEV ONLY</span>"
+                        f"</div>"
+                        f"<div style='font-size:0.78rem;color:#0891B2;font-weight:600;'>{html.escape(acct.role)}</div>"
+                        f"<div style='font-size:0.74rem;opacity:0.78;margin:0.15rem 0 0.45rem 0;'>"
+                        f"{html.escape(acct.department_label)} · <code>{acct.username}</code> / PIN <code>{acct.demo_pin_hint}</code>"
+                        f"</div>",
+                        unsafe_allow_html=True,
+                    )
+                    if st.button(f"Sign in · {acct.staff_title}", key=f"quick_login_{acct.username}", width="stretch"):
+                        set_authenticated_user(acct)
+                        log_audit_event(acct.role, "RBAC_DEMO_LOGIN", "SYSTEM", f"Developer login as {acct.username}.", "IMS")
+                        st.rerun()
 
 
 def require_auth_and_page(page_key: PageKey) -> ClinicalUserAccount:
@@ -847,7 +919,10 @@ def require_auth_and_page(page_key: PageKey) -> ClinicalUserAccount:
         )
         c1, c2 = st.columns(2)
         with c1:
-            if st.button("Return to Overview", icon=":material/home:", type="primary", width="stretch"):
+            if user.allowed_pages == ["interoperability"]:
+                if st.button("Open Interoperability & Dev Settings", icon=":material/hub:", type="primary", width="stretch"):
+                    st.switch_page("pages/06_Interoperability_and_n8n.py")
+            elif st.button("Return to Overview", icon=":material/home:", type="primary", width="stretch"):
                 st.switch_page("app.py")
         with c2:
             if st.button("Sign Out & Switch User", icon=":material/logout:", width="stretch"):
@@ -875,7 +950,12 @@ def kdigo_pill_html(stage: int | None) -> str:
     return f'<span class="rc-pill" style="background:{bg};color:{fg};border:1px solid rgba(16,185,129,0.42);">Stable</span>'
 
 
-def render_page_header(title: str, subtitle: str = "", show_refs_popover: bool = False) -> None:
+def render_page_header(
+    title: str,
+    subtitle: str = "",
+    show_refs_popover: bool = False,
+    data_badge: str = "OPEN CLINICAL DATA",
+) -> None:
     inject_clinical_theme()
     user = get_current_user()
     safe_title = html.escape(title)
@@ -907,7 +987,7 @@ def render_page_header(title: str, subtitle: str = "", show_refs_popover: bool =
                 </div>
                 <div class="rc-chip-row">
                     {wave}
-                    <span class="rc-chip rc-chip-demo"><span class="rc-dot-live"></span>OPEN CLINICAL DATA</span>
+                    <span class="rc-chip rc-chip-demo"><span class="rc-dot-live"></span>{html.escape(data_badge)}</span>
                     {user_chips}
                 </div>
             </div>

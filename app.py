@@ -17,6 +17,7 @@ st.set_page_config(
 from components.charts import build_unit_stage_distribution_chart
 from components.sidebar import render_shared_sidebar
 from components.ui_helpers import (
+    get_current_user,
     get_department_patients,
     kdigo_pill_html,
     render_clinical_table,
@@ -159,6 +160,9 @@ def _quick_consult_modal(uhids: list[str], role: str) -> None:
 
 
 def main() -> None:
+    cur = get_current_user()
+    if cur is not None and cur.allowed_pages == ["interoperability"]:
+        st.switch_page("pages/06_Interoperability_and_n8n.py")
     user = require_auth_and_page("overview")
     render_shared_sidebar("overview")
     render_page_header(

@@ -172,6 +172,15 @@ def main() -> None:
         payload = hitl_sess.get("interrupt_payload", {})
         proposals = payload.get("proposed_updates", {})
         st.info(f"Thread `{hitl_sess['thread_id']}` · {hitl_sess['status']} — {payload.get('reasoning_summary', '')}")
+        kg_alerts = payload.get("kg_alerts", [])
+        kg_facts = payload.get("kg_grounded_facts", [])
+        if kg_alerts:
+            for alert in kg_alerts:
+                st.warning(alert)
+        if kg_facts:
+            with st.expander(f"Knowledge Graph Grounding ({len(kg_facts)} verified citations)"):
+                for fact in kg_facts:
+                    st.markdown(f"- `{fact}`")
         with st.container(border=True):
             st.markdown("#### Clinician HITL Sign-Off")
             with st.form("hitl_confirm_form"):

@@ -12,6 +12,7 @@ from langgraph.types import Command, interrupt
 
 from models.schemas import ElectrolyteReading, SerumCreatininePoint
 from services.clinical_service import evaluate_kdigo_aki, match_renal_risk_drugs
+from services.knowledge_graph_service import verify_clinical_proposal_with_kg
 from services.ocr_service import OCRAnalysisResult
 from services.patient_service import add_scr_measurement, get_patient, log_audit_event, save_patient
 from services.validation_service import validate_creatinine_input
@@ -30,6 +31,8 @@ class RenalIntakeAgentState(TypedDict, total=False):
     matched_renal_drugs: list[str]
     proposed_updates: dict[str, Any]
     drug_guardrail_notes: list[str]
+    kg_grounded_facts: list[str]
+    kg_alerts: list[str]
     human_decision: dict[str, Any]
     commit_status: str
     applied_items: list[str]
@@ -89,7 +92,7 @@ def prepare_document_node(state: RenalIntakeAgentState) -> dict[str, Any]:
 
 
 def drug_and_guideline_guardrail_node(state: RenalIntakeAgentState) -> dict[str, Any]:
-    """Cross-check detected medication lines against verified renal-monitoring lexicon."""
+    """Cross-check detected medication lines & lab proposals against verified Clinical Knowledge Graph."""
     fields = state.get("extracted_fields", [])
     med_texts = [
         str(f.get("extracted_value", ""))
@@ -104,10 +107,23 @@ def drug_and_guideline_guardrail_node(state: RenalIntakeAgentState) -> dict[str,
         for d in state["matched_renal_drugs"]:
             notes.append(f"Flagged from document: {d} — pharmacist dosing verification required.")
 
+    target_uhid = state.get("target_uhid", "")
+    patient = get_patient(target_uhid) if target_uhid else None
+    kg_report = verify_clinical_proposal_with_kg(
+        proposed_updates=state.get("proposed_updates", {}),
+        matched_drugs=list(state.get("matched_renal_drugs", [])),
+        patient=patient,
+    )
+    kg_alerts = list(kg_report.hallucination_or_range_alerts) + list(kg_report.drug_contraindication_alerts)
+
     prev_summary = state.get("reasoning_summary", "")
-    extra = f" Matched {len(notes)} renal-risk drug guardrail(s)." if notes else " No renal-risk drugs detected in extracted text."
+    extra = f" Matched {len(notes)} renal-risk drug guardrail(s) and verified {len(kg_report.grounded_triples)} KG triple(s)."
+    if kg_report.hallucination_or_range_alerts:
+        extra += f" Caught {len(kg_report.hallucination_or_range_alerts)} range/delta alert(s)."
     return {
         "drug_guardrail_notes": notes,
+        "kg_grounded_facts": kg_report.grounded_triples,
+        "kg_alerts": kg_alerts,
         "reasoning_summary": (prev_summary + extra).strip(),
     }
 
@@ -120,6 +136,8 @@ def hitl_review_interrupt_node(state: RenalIntakeAgentState) -> dict[str, Any]:
             "target_uhid": state.get("target_uhid", ""),
             "proposed_updates": state.get("proposed_updates", {}),
             "drug_guardrail_notes": state.get("drug_guardrail_notes", []),
+            "kg_grounded_facts": state.get("kg_grounded_facts", []),
+            "kg_alerts": state.get("kg_alerts", []),
             "warnings": state.get("warnings", []),
             "reasoning_summary": state.get("reasoning_summary", ""),
         }

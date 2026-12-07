@@ -4,16 +4,26 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-import cv2
 import httpx
 import numpy as np
-import pymupdf
+from PIL import Image, ImageDraw
+
+try:
+    import cv2  # type: ignore[import-not-found]
+except Exception:  # pragma: no cover - headless container fallback if OpenCV native lib fails
+    cv2 = None  # type: ignore[assignment]
+
+try:
+    import pymupdf
+except Exception:  # pragma: no cover - optional PDF fallback
+    pymupdf = None  # type: ignore[assignment]
 
 from models.schemas import ExtractedFieldItem, OCRDocumentExtraction
 from services.clinical_service import match_renal_risk_drugs
@@ -64,6 +74,89 @@ def _demo_slip_sha256() -> str | None:
     if _DEMO_SLIP_PATH.exists():
         return _sha256_bytes(_DEMO_SLIP_PATH.read_bytes())
     return None
+
+
+def _encode_pil_png(pil_img: Image.Image) -> bytes:
+    buf = io.BytesIO()
+    pil_img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _detect_regions_pil(
+    img_rgb: np.ndarray,
+) -> tuple[float, int, int, list[tuple[int, int, int, int]], bytes]:
+    """Pure Pillow + NumPy fallback for sharpness estimation and region box detection."""
+    height, width = img_rgb.shape[:2]
+    gray = (
+        0.299 * img_rgb[..., 0].astype(np.float64)
+        + 0.587 * img_rgb[..., 1].astype(np.float64)
+        + 0.114 * img_rgb[..., 2].astype(np.float64)
+    )
+    if height > 2 and width > 2:
+        lap = (
+            -4.0 * gray[1:-1, 1:-1]
+            + gray[:-2, 1:-1]
+            + gray[2:, 1:-1]
+            + gray[1:-1, :-2]
+            + gray[1:-1, 2:]
+        )
+        sharpness = round(float(np.var(lap)), 2)
+    else:
+        sharpness = 0.0
+
+    # Horizontal & vertical finite-difference gradient energy to detect printed text bands
+    grad = np.zeros_like(gray)
+    if width > 1:
+        grad[:, 1:] += np.abs(np.diff(gray, axis=1))
+    if height > 1:
+        grad[1:, :] += np.abs(np.diff(gray, axis=0))
+
+    row_energy = grad.mean(axis=1)
+    active_rows = row_energy > max(6.0, float(np.mean(row_energy)) * 1.15)
+    min_area = max(900, int(0.002 * width * height))
+
+    # Group nearby active text rows separated by <= 4px blank gaps into distinct region boxes
+    boxes: list[tuple[int, int, int, int]] = []
+    idx_row = 0
+    while idx_row < height:
+        if not active_rows[idx_row]:
+            idx_row += 1
+            continue
+        y0 = idx_row
+        last_active = idx_row
+        gap = 0
+        idx_row += 1
+        while idx_row < height:
+            if active_rows[idx_row]:
+                last_active = idx_row
+                gap = 0
+            else:
+                gap += 1
+                if gap > 4:
+                    break
+            idx_row += 1
+        y1 = min(height - 1, last_active + 2)
+        band = grad[y0 : y1 + 1, :]
+        col_mask = band.max(axis=0) > 12.0
+        active_cols = np.flatnonzero(col_mask)
+        if active_cols.size > 0:
+            x0 = max(0, int(active_cols[0]) - 6)
+            x1 = min(width - 1, int(active_cols[-1]) + 6)
+            w = int(x1 - x0 + 1)
+            h = int(y1 - max(0, y0 - 2) + 1)
+            y_box = max(0, y0 - 2)
+            if w * h >= min_area and w >= 40 and h >= 18:
+                boxes.append((x0, y_box, w, h))
+
+    boxes.sort(key=lambda b: (b[1], b[0]))
+
+    annotated = Image.fromarray(img_rgb)
+    draw = ImageDraw.Draw(annotated)
+    for idx, (x, y, w, h) in enumerate(boxes[:20], start=1):
+        draw.rectangle([x, y, x + w, y + h], outline=(14, 116, 144), width=2)
+        draw.text((x + 4, max(4, y + 4)), f"R{idx}", fill=(15, 41, 66))
+
+    return sharpness, int(width), int(height), boxes, _encode_pil_png(annotated)
 
 
 def _detect_regions_opencv(
@@ -282,6 +375,8 @@ def analyze_clinical_document(
     warnings: list[str] = []
 
     if ext == ".pdf":
+        if pymupdf is None:
+            raise RuntimeError("PyMuPDF (pymupdf) is required for PDF extraction and is not installed.")
         doc = pymupdf.open(stream=file_bytes, filetype="pdf")
         if len(doc) == 0:
             doc.close()
@@ -294,7 +389,6 @@ def analyze_clinical_document(
         # Render 2x preview and draw bounding boxes for matched clinical lines
         pix = page.get_pixmap(matrix=pymupdf.Matrix(2.0, 2.0))
         img_arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
-        img_bgr = cv2.cvtColor(img_arr, cv2.COLOR_RGB2BGR) if pix.n == 3 else cv2.cvtColor(img_arr, cv2.COLOR_RGBA2BGR)
 
         fields, matched_drugs = parse_clinical_text_fields(
             raw_text,
@@ -302,22 +396,34 @@ def analyze_clinical_document(
             default_confidence=0.96,
         )
 
-        annotated = img_bgr.copy()
-        for idx, item in enumerate(fields, start=1):
-            if item.bbox_xywh:
-                x, y, w, h = item.bbox_xywh
-                cv2.rectangle(annotated, (max(0, x - 4), max(0, y - 4)), (x + w + 80, y + h + 4), (14, 116, 144), 2)
-                cv2.putText(
-                    annotated,
-                    f"F{idx}",
-                    (max(2, x - 28), max(14, y + h)),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.5,
-                    (15, 41, 66),
-                    2,
-                )
-        ok, enc = cv2.imencode(".png", annotated)
-        annotated_bytes = enc.tobytes() if ok else None
+        if cv2 is not None:
+            img_bgr = cv2.cvtColor(img_arr, cv2.COLOR_RGB2BGR) if pix.n == 3 else cv2.cvtColor(img_arr, cv2.COLOR_RGBA2BGR)
+            annotated = img_bgr.copy()
+            for idx, item in enumerate(fields, start=1):
+                if item.bbox_xywh:
+                    x, y, w, h = item.bbox_xywh
+                    cv2.rectangle(annotated, (max(0, x - 4), max(0, y - 4)), (x + w + 80, y + h + 4), (14, 116, 144), 2)
+                    cv2.putText(
+                        annotated,
+                        f"F{idx}",
+                        (max(2, x - 28), max(14, y + h)),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.5,
+                        (15, 41, 66),
+                        2,
+                    )
+            ok, enc = cv2.imencode(".png", annotated)
+            annotated_bytes = enc.tobytes() if ok else None
+        else:
+            rgb_view = img_arr[..., :3] if pix.n >= 3 else np.repeat(img_arr[..., :1], 3, axis=2)
+            pil_annotated = Image.fromarray(rgb_view.copy())
+            draw = ImageDraw.Draw(pil_annotated)
+            for idx, item in enumerate(fields, start=1):
+                if item.bbox_xywh:
+                    x, y, w, h = item.bbox_xywh
+                    draw.rectangle([max(0, x - 4), max(0, y - 4), x + w + 80, y + h + 4], outline=(14, 116, 144), width=2)
+                    draw.text((max(2, x - 28), max(4, y)), f"F{idx}", fill=(15, 41, 66))
+            annotated_bytes = _encode_pil_png(pil_annotated)
         width, height = int(pix.width), int(pix.height)
         sharpness = 999.0  # Born-digital PDF vector render
         doc.close()
@@ -354,12 +460,23 @@ def analyze_clinical_document(
         return OCRAnalysisResult(extraction, annotated_bytes, raw_text.strip(), boxes)
 
     # Raster image pipeline (.png, .jpg, .jpeg, .webp)
-    arr = np.frombuffer(file_bytes, dtype=np.uint8)
-    img_bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    if img_bgr is None:
-        raise ValueError("Unable to decode image file.")
+    using_opencv = cv2 is not None
+    if using_opencv:
+        arr = np.frombuffer(file_bytes, dtype=np.uint8)
+        img_bgr = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if img_bgr is None:
+            raise ValueError("Unable to decode image file.")
+        sharpness, width, height, boxes, annotated_bytes = _detect_regions_opencv(img_bgr)
+        detector_label = "OpenCV"
+    else:
+        try:
+            with Image.open(io.BytesIO(file_bytes)) as pil_img:
+                img_rgb = np.asarray(pil_img.convert("RGB"), dtype=np.uint8)
+        except Exception as exc:
+            raise ValueError("Unable to decode image file.") from exc
+        sharpness, width, height, boxes, annotated_bytes = _detect_regions_pil(img_rgb)
+        detector_label = "Pillow+NumPy Fallback"
 
-    sharpness, width, height, boxes, annotated_bytes = _detect_regions_opencv(img_bgr)
     if width < 320 or height < 240:
         warnings.append(f"Low resolution ({width}x{height}px < 320x240px) — please recapture closer to document.")
     if sharpness < 35.0:
@@ -373,10 +490,14 @@ def analyze_clinical_document(
             fallback_boxes=boxes,
             default_confidence=0.88,
         )
-        warnings.append("Parsed from clinician-supplied slip transcript alongside OpenCV region detection.")
+        warnings.append(f"Parsed from clinician-supplied slip transcript alongside {detector_label} region detection.")
         extraction = OCRDocumentExtraction(
             document_type=document_type,
-            engine_used="OpenCV Contour Detector + Clinician Transcript Parser",
+            engine_used=(
+                "OpenCV Contour Detector + Clinician Transcript Parser"
+                if using_opencv
+                else f"{detector_label} Region Detector + Clinician Transcript Parser"
+            ),
             is_simulated_fallback=False,
             sharpness_score=sharpness,
             image_width=width,
@@ -394,7 +515,7 @@ def analyze_clinical_document(
             warnings.extend(vlm_warnings)
             extraction = OCRDocumentExtraction(
                 document_type=document_type,
-                engine_used=f"OpenCV Pre-Check + Cloud VLM ({cfg.cloud_vlm_model})",
+                engine_used=f"{detector_label} Pre-Check + Cloud VLM ({cfg.cloud_vlm_model})",
                 is_simulated_fallback=False,
                 sharpness_score=sharpness,
                 image_width=width,
@@ -416,11 +537,11 @@ def analyze_clinical_document(
             default_confidence=0.89,
         )
         warnings.append(
-            "DEMO / SIMULATED DATA — Cloud VLM endpoint not configured; matched synthetic demo slip fixture alongside live OpenCV region bounding boxes."
+            f"DEMO / SIMULATED DATA — Cloud VLM endpoint not configured; matched synthetic demo slip fixture alongside live {detector_label} region bounding boxes."
         )
         extraction = OCRDocumentExtraction(
             document_type=document_type,
-            engine_used="OpenCV Region Detector + Demo Slip Fixture (Offline; Cloud VLM not configured)",
+            engine_used=f"{detector_label} Region Detector + Demo Slip Fixture (Offline; Cloud VLM not configured)",
             is_simulated_fallback=True,
             sharpness_score=sharpness,
             image_width=width,
@@ -434,7 +555,7 @@ def analyze_clinical_document(
     # Priority 4: Unknown image with no Cloud VLM configured -> honest partial output, zero invented data
     warnings.append(
         "Integration not configured — CLOUD_VLM_BASE_URL is unset and local PaddleOCR is not installed. "
-        f"OpenCV detected {len(boxes)} visual region(s); paste text or edit fields below to record values safely."
+        f"{detector_label} detected {len(boxes)} visual region(s); paste text or edit fields below to record values safely."
     )
     region_placeholders = [
         ExtractedFieldItem(
@@ -449,7 +570,7 @@ def analyze_clinical_document(
     ]
     extraction = OCRDocumentExtraction(
         document_type=document_type,
-        engine_used="OpenCV Quality & Region Detector Only (Cloud VLM Integration Not Configured)",
+        engine_used=f"{detector_label} Quality & Region Detector Only (Cloud VLM Integration Not Configured)",
         is_simulated_fallback=True,
         sharpness_score=sharpness,
         image_width=width,
