@@ -23,6 +23,7 @@ from components.ui_helpers import (
     render_clinical_table,
     render_metric_card,
     render_page_header,
+    render_research_team_section,
     require_auth_and_page,
     set_selected_uhid,
     t_label,
@@ -289,6 +290,9 @@ def main() -> None:
                 shown = 1
             if shown == 0:
                 st.caption("No active escalations in this department.")
+
+    with st.expander(t_label("Clinical Guides, Academic Contributors & AI Research", "Guida Clinica, Collaboratori Accademici e Ricerca AI"), expanded=False):
+        render_research_team_section()
 
 
 if __name__ == "__main__":

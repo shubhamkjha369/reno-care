@@ -848,6 +848,128 @@ def render_patient_selector(
     return chosen if can_access_patient(user, chosen) else None
 
 
+def render_research_team_section() -> None:
+    """Render Swiss editorial Research Advisory, Clinical Guidance & AI Research credits cleanly on homepage."""
+    is_dark = get_ui_theme() == "Dark"
+    link_color = "#93C5FD" if is_dark else "#1B4965"
+
+    st.markdown(
+        f"<div style='margin-top:1.15rem;margin-bottom:0.45rem;'>"
+        f"<div style='font-size:1.02rem;font-weight:600;letter-spacing:-0.01em;'>"
+        f"{t_label('Clinical Guides, Academic Contributors & AI Research', 'Guida Clinica, Collaboratori Accademici e Ricerca AI')}"
+        f"</div>"
+        f"<div style='font-size:0.78rem;opacity:0.74;'>"
+        f"{t_label('Translational Nephrology, Critical Care Leadership & Computational Multi-Omics Research', 'Nefrologia Traslazionale, Terapia Intensiva e Ricerca Computazionale Multi-Omica')}"
+        f"</div>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+    g1, g2 = st.columns(2, gap="medium")
+    with g1:
+        with st.container(border=True):
+            st.markdown(
+                f"""
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;flex-wrap:wrap;">
+                    <div>
+                        <div style="font-size:0.96rem;font-weight:700;">Dr. Kumar Digvijay</div>
+                        <div style="font-size:0.77rem;font-weight:600;opacity:0.82;">Supporting Researcher &amp; Clinical Guide</div>
+                    </div>
+                    <span class="rc-chip rc-chip-demo">IRRIV · Vicenza, Italy</span>
+                </div>
+                <div style="font-size:0.80rem;margin-top:0.45rem;line-height:1.45;">
+                    <strong>IRRIV Fellow — Critical Care Nephrology</strong><br/>
+                    International Renal Research Institute of Vicenza (IRRIV), Vicenza, Italy (2018–Present)
+                </div>
+                <div style="font-size:0.77rem;opacity:0.8;margin-top:0.35rem;">
+                    Kidney Transplantation · Extracellular Vesicles · Renal Biomarkers · AKI &amp; CKD · Precision Nephrology
+                </div>
+                <div style="font-size:0.78rem;margin-top:0.45rem;">
+                    <a href="https://kumardigvijay.com/" target="_blank" rel="noopener noreferrer" style="color:{link_color};font-weight:600;text-decoration:none;">
+                        Translational Nephrology &amp; Biomarker Research (kumardigvijay.com) ↗
+                    </a>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+    with g2:
+        with st.container(border=True):
+            st.markdown(
+                f"""
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;flex-wrap:wrap;">
+                    <div>
+                        <div style="font-size:0.96rem;font-weight:700;">Dr. Tapas Kumar Sahoo</div>
+                        <div style="font-size:0.77rem;font-weight:600;opacity:0.82;">Supporting Clinical Guide</div>
+                    </div>
+                    <span class="rc-chip rc-chip-demo">Critical Care Leadership</span>
+                </div>
+                <div style="font-size:0.80rem;margin-top:0.45rem;line-height:1.45;">
+                    <strong>Associate Director &amp; Head, Critical Care</strong><br/>
+                    Medanta Ranchi — Center for Excellence in Critical Care
+                </div>
+                <div style="font-size:0.77rem;opacity:0.8;margin-top:0.35rem;">
+                    General Secretary, NephroCritical Care Society · Director, 360Critical Care · Educational Leadership &amp; Clinical Reformer
+                </div>
+                <div style="font-size:0.78rem;margin-top:0.45rem;">
+                    <a href="https://www.linkedin.com/in/dr-tapas-kumar-sahoo-52854a26/" target="_blank" rel="noopener noreferrer" style="color:{link_color};font-weight:600;text-decoration:none;">
+                        LinkedIn Profile ↗
+                    </a>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+    with st.container(border=True):
+        st.markdown(
+            f"""
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.4rem;">
+                <div>
+                    <span style="font-size:0.96rem;font-weight:700;">Shubham Jha</span>
+                    <span style="font-size:0.79rem;font-weight:600;opacity:0.82;margin-left:0.45rem;">
+                        AI Data Scientist &amp; Multi-Omics Specialist
+                    </span>
+                </div>
+                <a href="https://www.linkedin.com/in/shubhamjha369/" target="_blank" rel="noopener noreferrer" style="color:{link_color};font-size:0.78rem;font-weight:600;text-decoration:none;">
+                    LinkedIn Profile ↗
+                </a>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        r_ind, r_col = st.columns(2, gap="medium")
+        with r_ind:
+            st.markdown(
+                """
+                <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;opacity:0.72;margin-bottom:0.25rem;">
+                    Independent Research (Manuscripts in Preparation)
+                </div>
+                <ul style="font-size:0.78rem;line-height:1.45;margin:0;padding-left:1.1rem;">
+                    <li><strong>OncoResolve:</strong> Leakage-Free, Calibrated Cross-Platform Breast Cancer Subtyping via Sparse Regularized Machine Learning for Target Prioritization and CRISPR Dependency Validation.</li>
+                    <li style="margin-top:0.22rem;"><strong>OncoResolve-Temporal:</strong> Multi-Endpoint Survival Dynamics, Time-Dependent Discrimination, and Instantaneous Hazard Trajectories in Breast Cancer Transcriptomics.</li>
+                    <li style="margin-top:0.22rem;"><strong>OncoResolve-Liver:</strong> Leakage-Free Transcriptomic Subtyping, Prognostic Risk Scoring, and Functional Vulnerability Profiling in Hepatocellular Carcinoma.</li>
+                </ul>
+                """,
+                unsafe_allow_html=True,
+            )
+        with r_col:
+            st.markdown(
+                """
+                <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;opacity:0.72;margin-bottom:0.25rem;">
+                    Collaborative Clinical Biomarker Research
+                </div>
+                <div style="font-size:0.78rem;line-height:1.48;">
+                    <strong>Machine Learning-Derived Six-Analyte Panel and Circulating Novel Biomarker for Anti-PD-1 Response Prediction in Advanced Non-Small Cell Lung Cancer</strong><br/>
+                    <span style="opacity:0.84;">
+                        Department of Biotechnology &amp; Research, Sir Ganga Ram Hospital (SGRH) — conducted in collaboration with and under the guidance of
+                        <strong>Dr. Shyam Aggrawal</strong> (Head of Medical Oncology, SGRH) and <strong>Dr. Kriti Jain</strong> (Senior Research Scientist, SGRH).
+                    </span>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+
 def render_login_portal() -> None:
     inject_clinical_theme()
     init_storage()
@@ -926,6 +1048,8 @@ def render_login_portal() -> None:
                             set_authenticated_user(acct)
                             log_audit_event(acct.role, "RBAC_DEMO_LOGIN", "SYSTEM", f"Developer login as {acct.username}.", "IMS")
                             st.rerun()
+
+    render_research_team_section()
 
 
 def require_auth_and_page(page_key: PageKey) -> ClinicalUserAccount:

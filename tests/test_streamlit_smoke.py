@@ -25,6 +25,10 @@ def test_unauthenticated_renders_login_portal():
     at.run()
     assert not at.exception
     assert any("Sign in" in b.label for b in at.button)
+    joined_md = "\n".join(m.value for m in at.markdown)
+    assert "Dr. Kumar Digvijay" in joined_md
+    assert "Dr. Tapas Kumar Sahoo" in joined_md
+    assert "Shubham Jha" in joined_md
 
 
 @pytest.mark.parametrize("rel_path,username", CLINICAL_PAGES)
